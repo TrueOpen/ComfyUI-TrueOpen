@@ -15,9 +15,12 @@ git clone https://github.com/TrueOpen/ComfyUI-TrueOpen.git
 
 **With ComfyUI-Manager**
 
-1. ComfyUI-Manager blocks installs from a Git URL by default. Stop ComfyUI and set `allow_git_url_install = true` under `[default]` in `ComfyUI/user/__manager/config.ini`.
-2. Start ComfyUI with `python main.py --enable-manager-legacy-ui`. "Install via Git URL" is only in the legacy interface.
-3. Open **Manager**, click **Install via Git URL**, and enter `https://github.com/TrueOpen/ComfyUI-TrueOpen`.
+ComfyUI-Manager 4 turns off installs from a Git URL by default, and offers them only in its legacy interface.
+
+1. Start ComfyUI once with `python main.py --enable-manager --enable-manager-legacy-ui`, then stop it. This creates `ComfyUI/user/__manager/config.ini`.
+2. In that file, set `allow_git_url_install = true`.
+3. Start ComfyUI again with the same two options.
+4. In the main menu, click **Manage Extensions**, then **Install via Git URL**, and enter `https://github.com/TrueOpen/ComfyUI-TrueOpen`.
 
 Restart ComfyUI after either method. The node is under **TrueOpen > TrueOpen Image to Video**.
 
