@@ -247,7 +247,7 @@ def test_proxy_that_drops_the_connection_leaves_the_outcome_unknown(gateway, tmp
     http_proxy(gateway.url)
     gateway.on("POST", "http://trueopen.invalid/v1/videos", "drop")
     c = Client(KEY, lambda: False, lambda text: None, base_url="http://trueopen.invalid")
-    with pytest.raises(TrueOpenError, match="may still be made and billed"):
+    with pytest.raises(TrueOpenError, match="may or may not be running"):
         c.generate(FIELDS, b"x", "image/png", tmp_path)
     assert len(gateway.requests) == 1
 

@@ -110,7 +110,7 @@ See every charge at <https://platform.trueopen.ai/usage>.
 | `rate_limit_exceeded` | You have too many requests, videos or images running. The node waits and tries again for up to 10 minutes. |
 | `capacity_exceeded` | TrueOpen is busy. The node waits and tries again for up to 10 minutes. If a queued video fails with this, run it again later. |
 | `service_unavailable`, `upstream_timeout`, `request_timeout`, `upstream_...`, `internal_error` | A problem at TrueOpen. Run it again in a few minutes. |
-| TrueOpen did not confirm the request, or did not confirm that the video was stopped | The connection broke, or a proxy answered with HTTP 502 or 504. Check <https://platform.trueopen.ai/usage> before running again, so you do not pay twice. |
+| TrueOpen did not confirm the request, or did not confirm that the video was stopped | The connection broke, or a proxy answered with HTTP 502 or 504. Check <https://platform.trueopen.ai/usage> before running again, so you do not pay twice. If an image was billed but did not arrive, email support. |
 | The finished image did not arrive complete | The connection broke during the download. Email support with the request ID from the message. |
 | TrueOpen no longer knows this video | The server restarted. Unfinished videos are refunded. Check <https://platform.trueopen.ai/usage>; if the video was billed, email support with the job ID. |
 | `video_content_gone`, or the video was billed but could not be downloaded | Email support with the job ID from the message. |
@@ -125,7 +125,7 @@ The nodes talk only to `https://llm.trueopen.ai`, do not follow redirects, do no
 
 ```bash
 pip install pytest requests aiohttp pillow
-python -m pytest tests -c tests/pytest.ini
+python -m pytest tests -c tests/pytest.ini  # needs the openssl command
 ```
 
 ## License

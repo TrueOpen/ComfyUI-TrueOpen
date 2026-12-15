@@ -10,8 +10,9 @@ import io
 import json
 import os
 import ssl
+import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future
 
 import aiohttp
 import requests
@@ -19,16 +20,37 @@ from PIL import Image
 
 from . import client
 from .client import ApiError, Cancelled, Client, ConnectionFailed, log
-from .errors import SUPPORT, TrueOpenError, explain
+from .errors import SUPPORT, USAGE_URL, TrueOpenError, explain
 
 # The gateway stops an image after 90 s; the rest is time in the queue.
 ANSWER_TIMEOUT = 180
 # Includes finding the address, and a proxy that has to connect first.
 CONNECT_TIMEOUT = 30
+# Longest pause between two parts of an answer.
+STALL_TIMEOUT = 30
 # ValueError: the proxy address is not valid, or of a kind that is not supported.
 NEVER_SENT = (aiohttp.ClientConnectorError, aiohttp.ConnectionTimeoutError, aiohttp.ClientHttpProxyError, ValueError)
 # The gateway may ask for a pause of only a second, but every refused request adds a line to the usage page.
 MIN_RETRY_WAIT = 5
+
+
+class _Connector(aiohttp.TCPConnector):
+    """Can drop its connection at once.
+
+    Closing a TLS connection the normal way waits for the server to say goodbye. nginx does not do that while it waits for
+    the gateway, so the connection would stay open, and the image would be finished and billed.
+    """
+
+    transport = None
+
+    async def connect(self, *args, **kwargs):
+        connection = await super().connect(*args, **kwargs)
+        self.transport = connection.transport
+        return connection
+
+    def drop(self):
+        if self.transport:
+            self.transport.abort()
 
 
 class ImageClient(Client):
@@ -37,7 +59,11 @@ class ImageClient(Client):
     def generate(self, fields):
         """Create one image and return it as a PIL image."""
         self._show_status("Creating image")
-        return self._create({**fields, "model": self._find_model()})
+        try:
+            model = self._find_model()
+        except TrueOpenError as e:
+            raise TrueOpenError(f"{e} Nothing was billed.") from None
+        return self._create({**fields, "model": model})
 
     def _find_model(self):
         status, headers, body = self._send("GET", "/v1/models?modality=image", 30)
@@ -59,18 +85,18 @@ class ImageClient(Client):
             try:
                 status, headers, body = self._send("POST", "/v1/images/generations", ANSWER_TIMEOUT, payload)
             except ConnectionFailed as e:
-                raise (self._unknown_outcome("the connection was lost") if e.sent else TrueOpenError(f"{e} Nothing was billed.")) from None
+                raise TrueOpenError(_unknown_outcome("the connection was lost") if e.sent else f"{e} Nothing was billed.") from None
             if status == 200:
                 # Anything but JSON came from something in between, such as a proxy.
                 if "json" not in headers.get("content-type", ""):
-                    raise self._unknown_outcome("the server sent an unexpected answer")
+                    raise TrueOpenError(_unknown_outcome("the server sent an unexpected answer"))
                 return self._decode(body, headers.get("x-request-id"))
             error = self._api_error(status, headers, body)
             if status == 429:
                 self._wait_for_slot(error, give_up_at, MIN_RETRY_WAIT)
             # Without an error code the answer came from something in between, such as a proxy.
             elif error.code is None and status >= 500:
-                raise self._unknown_outcome(f"HTTP {status}")
+                raise TrueOpenError(_unknown_outcome(f"HTTP {status}"))
             else:
                 raise TrueOpenError(f"{error} Nothing was billed.")
 
@@ -90,9 +116,18 @@ class ImageClient(Client):
         """Send one request and return (status, headers, body). Pressing cancel closes the connection."""
         if self._interrupted():
             raise Cancelled
-        # ComfyUI already runs an event loop in this thread, so the request gets a thread of its own.
-        with ThreadPoolExecutor(1) as pool:
-            return pool.submit(asyncio.run, self._exchange(method, path, timeout, payload)).result()
+        result = Future()
+
+        def run():
+            try:
+                result.set_result(asyncio.run(self._exchange(method, path, timeout, payload)))
+            except BaseException as e:
+                result.set_exception(e)
+
+        # ComfyUI already runs an event loop in this thread, so the request gets a thread of its own. A daemon thread
+        # does not keep ComfyUI from exiting; the connection then closes and the image is refunded.
+        threading.Thread(target=run, daemon=True).start()
+        return result.result()
 
     async def _exchange(self, method, path, timeout, payload):
         url = self._base_url + path
@@ -105,7 +140,7 @@ class ImageClient(Client):
         try:
             certificates = ssl.create_default_context(**{"capath" if os.path.isdir(bundle) else "cafile": bundle})
         except OSError:
-            raise TrueOpenError(f"Cannot read the certificates in {bundle}. Check REQUESTS_CA_BUNDLE and CURL_CA_BUNDLE. Nothing was billed.") from None
+            raise TrueOpenError(f"Cannot read the certificates in {bundle}. Check REQUESTS_CA_BUNDLE and CURL_CA_BUNDLE.") from None
         headers = {"Authorization": f"Bearer {self._key}", "User-Agent": self._session.headers["User-Agent"]}
         answer, body = None, bytearray()
 
@@ -113,19 +148,21 @@ class ImageClient(Client):
             nonlocal answer
             async with session.request(method, url, json=payload, headers=headers, proxy=proxy, allow_redirects=False) as answer:
                 try:
-                    async for data in answer.content.iter_any():
+                    while data := await asyncio.wait_for(answer.content.readany(), STALL_TIMEOUT):
                         body.extend(data)
                 except (aiohttp.ClientError, asyncio.TimeoutError):
                     pass  # what did arrive may still be complete
 
         limits = aiohttp.ClientTimeout(total=None, connect=CONNECT_TIMEOUT, sock_read=timeout)
-        async with aiohttp.ClientSession(connector=aiohttp.TCPConnector(ssl=certificates), timeout=limits) as session:
+        connector = _Connector(ssl=certificates)
+        async with aiohttp.ClientSession(connector=connector, timeout=limits) as session:
             request = asyncio.ensure_future(talk())
             while not request.done():
                 await asyncio.wait({request}, timeout=0.25)
                 # A finished image is paid for, so once it is arriving, cancel does not stop it.
                 arriving = payload and answer is not None and answer.status == 200
                 if self._interrupted() and not arriving and not request.done():
+                    connector.drop()
                     request.cancel()
                     await asyncio.wait({request})
                     raise Cancelled
@@ -133,4 +170,13 @@ class ImageClient(Client):
                 request.result()
             except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as e:
                 raise ConnectionFailed(type(e).__name__, sent=not isinstance(e, NEVER_SENT)) from None
+            finally:
+                connector.drop()
         return answer.status, answer.headers, bytes(body)
+
+
+def _unknown_outcome(reason):
+    return (
+        f"TrueOpen did not confirm the request ({reason}), so the image may have been made and billed. It was not sent again, "
+        f"to avoid paying twice. Check {USAGE_URL} before running the workflow again. If it was billed, contact {SUPPORT}."
+    )

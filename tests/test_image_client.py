@@ -1,6 +1,10 @@
+import gc
 import json
+import os
 import select
 import socket
+import ssl
+import subprocess
 import threading
 import time
 
@@ -108,9 +112,10 @@ def test_the_price_is_logged(run, caplog):
     assert "$0.02" in caplog.text and "onomaai/illustrious-xl-2.0" in caplog.text and KEY not in caplog.text
 
 
-def test_wrong_key_is_explained_before_anything_is_created(gateway, run):
-    gateway.on("GET", MODELS, error(401, "invalid_api_key"))
-    with pytest.raises(TrueOpenError, match="platform.trueopen.ai/keys"):
+@pytest.mark.parametrize("answer, words", [(error(401, "invalid_api_key"), "platform.trueopen.ai/keys"), (error(403, "account_disabled"), "disabled"), ("drop", "Could not reach TrueOpen")])
+def test_a_failed_listing_is_explained_and_creates_nothing(gateway, run, answer, words):
+    gateway.on("GET", MODELS, answer)
+    with pytest.raises(TrueOpenError, match=f"{words}.*Nothing was billed"):
         run(image_answer())
     assert gateway.count("POST", IMAGES) == 0
 
@@ -171,14 +176,14 @@ def test_429_gives_up_in_the_end(run, monkeypatch):
 def test_a_lost_answer_is_not_repeated_and_warns_about_billing(gateway, run, answer):
     with pytest.raises(TrueOpenError) as e:
         run(answer)
-    assert "may still be made and billed" in str(e.value) and "https://platform.trueopen.ai/usage" in str(e.value)
+    assert "may have been made and billed" in str(e.value) and "https://platform.trueopen.ai/usage" in str(e.value)
     assert "othing was billed" not in str(e.value)
     assert gateway.count("POST", IMAGES) == 1
 
 
 def test_no_answer_in_time(run, monkeypatch):
     monkeypatch.setattr(image_module, "ANSWER_TIMEOUT", 0.3)
-    with pytest.raises(TrueOpenError, match="may still be made and billed"):
+    with pytest.raises(TrueOpenError, match="may have been made and billed"):
         run(lambda: time.sleep(1) or image_answer())
 
 
@@ -216,6 +221,20 @@ def test_an_image_is_kept_when_only_the_end_of_the_answer_is_lost(run):
     status, headers, data = image_answer()
     chunked = b"%x\r\n%s\r\n" % (len(data), data)  # the closing chunk is missing
     assert run((status, {**headers, "transfer-encoding": "chunked"}, chunked)).size == (64, 48)
+
+
+def test_a_download_that_stalls_is_given_up(gateway, run, monkeypatch):
+    monkeypatch.setattr(image_module, "STALL_TIMEOUT", 0.3)
+
+    def answer():
+        gateway.connection.sendall(b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 100\r\n\r\n{")
+        time.sleep(3)
+        return "drop"
+
+    started = time.monotonic()
+    with pytest.raises(TrueOpenError, match="did not arrive complete. It was billed"):
+        run(answer)
+    assert time.monotonic() - started < 2
 
 
 def test_the_key_is_never_shown_even_if_the_server_repeats_it(gateway, run, caplog):
@@ -365,10 +384,9 @@ def test_an_unsupported_proxy_is_explained(gateway, run, monkeypatch):
         run(image_answer())
 
 
-def test_a_server_with_an_unknown_certificate_is_refused(run, tmp_path):
-    import ssl
-    import subprocess
-
+@pytest.fixture
+def tls(tmp_path):
+    """A listening socket, the context for its TLS connections, and its certificate. Needs the openssl command."""
     subprocess.run(
         ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost",
          "-keyout", tmp_path / "key.pem", "-out", tmp_path / "cert.pem", "-days", "1"],
@@ -376,20 +394,48 @@ def test_a_server_with_an_unknown_certificate_is_refused(run, tmp_path):
     )
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(tmp_path / "cert.pem", tmp_path / "key.pem")
-    server = socket.create_server(("127.0.0.1", 0))
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        yield server, context, str(tmp_path / "cert.pem")
+
+
+def test_a_server_with_an_unknown_certificate_is_refused(tls):
+    server, context, _ = tls
 
     def serve():
-        while True:
-            try:
-                connection, _ = server.accept()
-                context.wrap_socket(connection, server_side=True).close()
-            except ssl.SSLError:
-                pass
-            except OSError:
-                return
+        with pytest.raises(OSError):
+            context.wrap_socket(server.accept()[0], server_side=True)
 
     threading.Thread(target=serve, daemon=True).start()
     client = ImageClient(KEY, lambda: False, lambda text: None, base_url=f"https://localhost:{server.getsockname()[1]}")
     with pytest.raises(TrueOpenError, match="Could not reach TrueOpen.*Nothing was billed"):
         client._create({"prompt": "x"})
-    server.close()
+
+
+def test_cancel_closes_a_tls_connection_at_once(tls, monkeypatch):
+    """nginx does not answer the TLS goodbye while it waits for the gateway; it only notices that the TCP connection is closed."""
+    server, context, certificate = tls
+    monkeypatch.setenv("REQUESTS_CA_BUNDLE", certificate)
+    pressed, closed = threading.Event(), threading.Event()
+
+    def serve():
+        connection = context.wrap_socket(server.accept()[0], server_side=True)
+        connection.recv(65536)
+        pressed.set()
+        with socket.socket(fileno=os.dup(connection.fileno())) as tcp:
+            tcp.settimeout(10)
+            try:
+                while tcp.recv(65536):
+                    pass
+            except ConnectionResetError:
+                pass
+        closed.set()
+
+    threading.Thread(target=serve, daemon=True).start()
+    client = ImageClient(KEY, pressed.is_set, lambda text: None, base_url=f"https://localhost:{server.getsockname()[1]}")
+    gc.disable()  # collecting the abandoned connection would close it too, but only some time later
+    try:
+        with pytest.raises(Cancelled):
+            client._create({"prompt": "x"})
+        assert closed.wait(2)
+    finally:
+        gc.enable()

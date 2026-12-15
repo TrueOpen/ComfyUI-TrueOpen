@@ -120,13 +120,13 @@ class Client:
                     continue
                 # Without an error code the answer came from something in between, such as a proxy.
                 if e.code is None and e.status >= 500:
-                    raise self._unknown_outcome(f"HTTP {e.status}") from None
+                    raise TrueOpenError(_unknown_outcome(f"HTTP {e.status}")) from None
                 raise
             except ConnectionFailed as e:
-                raise (self._unknown_outcome("the connection was lost") if e.sent else TrueOpenError(f"{e} Nothing was billed.")) from None
+                raise TrueOpenError(_unknown_outcome("the connection was lost") if e.sent else f"{e} Nothing was billed.") from None
             # The ID becomes part of a URL and a file name.
             if not isinstance(job.get("id"), str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", job["id"]):
-                raise self._unknown_outcome("the server sent an unexpected answer")
+                raise TrueOpenError(_unknown_outcome("the server sent an unexpected answer"))
             return job
 
     def _wait_for_slot(self, error, give_up_at, at_least=0):
@@ -275,12 +275,6 @@ class Client:
     def _hide_key(self, text):
         return text.replace(self._key, "***")
 
-    def _unknown_outcome(self, reason):
-        return TrueOpenError(
-            f"TrueOpen did not confirm the request ({reason}), so the {self.item} may still be made and billed. It was not sent again, "
-            f"to avoid paying twice. Check {USAGE_URL} before running the workflow again."
-        )
-
     def _sleep(self, seconds):
         until = time.monotonic() + seconds
         while True:
@@ -318,6 +312,13 @@ def _vanished(job_id):
         f"TrueOpen no longer knows this video, most likely because the server restarted. An unfinished video is refunded "
         f"automatically. Check {USAGE_URL} before running the workflow again: if this video was billed, contact {SUPPORT} "
         f"with job ID {job_id}."
+    )
+
+
+def _unknown_outcome(reason):
+    return (
+        f"TrueOpen did not confirm the request ({reason}), so the video may or may not be running. It was not sent again, "
+        f"to avoid paying twice. Check {USAGE_URL} before running the workflow again."
     )
 
 
