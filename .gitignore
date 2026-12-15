@@ -1,0 +1,6 @@
+# Holds your API key. Never commit it.
+config.json
+
+__pycache__/
+.pytest_cache/
+.venv/

@@ -1,0 +1,107 @@
+# ComfyUI-TrueOpen
+
+A ComfyUI node that turns an image into a video with the [TrueOpen](https://platform.trueopen.ai) API. The video is rendered on TrueOpen's servers, so you do not need a GPU. The node is free; each video is billed to your TrueOpen balance.
+
+Tested with ComfyUI v0.49.0. The node uses only libraries that ship with ComfyUI.
+
+## Install
+
+**With git**
+
+```bash
+cd ComfyUI/custom_nodes
+git clone https://github.com/TrueOpen/ComfyUI-TrueOpen.git
+```
+
+**With ComfyUI-Manager**
+
+1. ComfyUI-Manager blocks installs from a Git URL by default. Stop ComfyUI and set `allow_git_url_install = true` under `[default]` in `ComfyUI/user/__manager/config.ini`.
+2. Start ComfyUI with `python main.py --enable-manager-legacy-ui`. "Install via Git URL" is only in the legacy interface.
+3. Open **Manager**, click **Install via Git URL**, and enter `https://github.com/TrueOpen/ComfyUI-TrueOpen`.
+
+Restart ComfyUI after either method. The node is under **TrueOpen > TrueOpen Image to Video**.
+
+## Set your API key
+
+Create a key at <https://platform.trueopen.ai/keys>, then use one of these:
+
+- **Environment variable.** Set `TRUEOPEN_API_KEY` before starting ComfyUI.
+
+  ```bash
+  export TRUEOPEN_API_KEY="your key"      # Linux, macOS
+  ```
+
+  ```bat
+  setx TRUEOPEN_API_KEY "your key"
+  ```
+
+  On Windows, open a new terminal after `setx`, then start ComfyUI.
+
+- **Config file.** Copy `config.example.json` to `config.json` in this folder and fill in `api_key`. Git ignores this file.
+
+If both are set, the environment variable is used.
+
+The node has no field for the key on purpose: ComfyUI saves every field into the workflow and into the files it creates. Never type the key into a prompt.
+
+## Make a video
+
+1. Open `example_workflows/image_to_video.json` (drag it into ComfyUI, or find it under **Templates > ComfyUI-TrueOpen**).
+2. Choose your image and write a prompt.
+3. Click **Run**. A 5-second video usually takes about a minute, longer when there is a queue.
+
+The video is saved to `ComfyUI/output/trueopen/` and shown on the node. You can also connect the `VIDEO` output to other nodes.
+
+**Do not close ComfyUI while a video is being made.** TrueOpen keeps a finished video for about 3 minutes and allows one download. If ComfyUI is not running to fetch it, the video is lost but still billed.
+
+| Input | Notes |
+| --- | --- |
+| `image` | One image, up to 2048 px on the long side. It is uploaded as PNG, or as JPEG if the PNG would be over 10 MB. |
+| `prompt` | Required, up to 4000 characters. |
+| `negative_prompt` | Optional, up to 2000 characters. |
+| `resolution` | `480p` (832x480) or `720p` (1280x720). A portrait image gives a portrait video. The image is cropped from the center to fit. |
+| `duration_seconds` | 1 to 5. |
+| `seed` | Each new seed makes a new video. |
+
+## Price
+
+You pay per second of video, at the 480p or 720p price on <https://platform.trueopen.ai/pricing>. The ComfyUI log shows the estimated cost of each video.
+
+- Failed and cancelled videos are not billed. If you cancel after the video has finished, it is billed and the node still saves it.
+- Running the same workflow again without changes reuses the result and costs nothing, until ComfyUI restarts or clears its cache. The example workflow keeps the seed fixed for this reason. If `control_after_generate` is `randomize`, every run makes and bills a new video.
+
+See every charge at <https://platform.trueopen.ai/usage>.
+
+## Errors
+
+| Message or code | What to do |
+| --- | --- |
+| No TrueOpen API key found | Set the key as described above. Restart ComfyUI if you used the environment variable. |
+| `invalid_api_key` | Check the key, or create a new one at <https://platform.trueopen.ai/keys>. |
+| `insufficient_quota` | Top up at <https://platform.trueopen.ai/billing>. |
+| `trial_credit_not_allowed` | Trial credit does not cover this model. Add paid balance at <https://platform.trueopen.ai/billing>. |
+| `account_disabled` | Contact support. |
+| `content_policy` | Change the prompt or image. The same request will be refused again. |
+| `invalid_parameter` | Correct the input named in the message. |
+| `model_not_found` | Check that your key may use the video models, then update this node. |
+| `rate_limit_exceeded` | You have too many requests or videos running. The node waits and tries again for up to 10 minutes. |
+| `capacity_exceeded` | TrueOpen is busy. The node waits and tries again for up to 10 minutes. If a queued video fails with this, run it again later. |
+| `service_unavailable`, `upstream_timeout`, HTTP 502, 503, 504 | A temporary problem at TrueOpen. Run it again in a few minutes. |
+| TrueOpen did not confirm the request | The connection broke while the video was being submitted. Check <https://platform.trueopen.ai/usage> before running again, so you do not pay twice. |
+| `video_content_gone`, or the video was billed but could not be downloaded | Email support with the job ID from the message. |
+
+Support: <support@trueopen.ai>
+
+## Privacy
+
+The node talks only to `https://llm.trueopen.ai`, does not follow redirects, does not update itself, and sends no usage data. It uploads your image, prompts and settings to create the video.
+
+## Development
+
+```bash
+pip install pytest requests
+python -m pytest tests -c tests/pytest.ini
+```
+
+## License
+
+[MIT](LICENSE)
