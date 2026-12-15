@@ -78,7 +78,8 @@ class Client:
         output_dir = Path(output_dir)
         try:
             output_dir.mkdir(parents=True, exist_ok=True)
-            with tempfile.TemporaryFile(dir=output_dir):
+            # The name is longer than a video's, because Windows limits the length of a path.
+            with tempfile.TemporaryFile(dir=output_dir, prefix="checking-that-videos-can-be-saved-"):
                 pass
         except OSError as e:
             raise TrueOpenError(f"Cannot write to the output folder {output_dir} ({e.strerror}); nothing was billed.") from None
@@ -140,7 +141,7 @@ class Client:
         while job.get("status") not in FINAL_STATUSES:
             if time.monotonic() > give_up_at:
                 job = self._cancel(job_id)
-                return {**job, "error_code": "expired"} if job["status"] == "cancelled" else job
+                return {**job, "error_code": "expired"} if job.get("error_code") == "cancelled" else job
             self._show_status("Waiting in the queue" if job.get("status") == "queued" else "Rendering video")
             self._sleep(delay)
             delay = POLL_INTERVAL
@@ -157,23 +158,24 @@ class Client:
     def _download(self, job_id, byte_length, output_dir):
         path = output_dir / f"{job_id}.mp4"
         self._show_status("Downloading video")
-        incomplete = False
+        incomplete = broken = False
         try:
             output_dir.mkdir(parents=True, exist_ok=True)  # it may have been deleted while the video was rendering
             # Opened before the request, because the gateway deletes the clip as it answers. "x" never touches an existing file.
             with open(path, "xb") as f:
                 incomplete = True
                 with self._open_clip(job_id) as response:
-                    for chunk in response.iter_content(1 << 16):
-                        f.write(chunk)
+                    try:
+                        for chunk in response.iter_content(1 << 16):
+                            f.write(chunk)
+                    except requests.RequestException:
+                        broken = True
                 size = f.tell()
-            # Needed with urllib3 1.x, which does not report a body that ends early.
-            if isinstance(byte_length, int) and byte_length != size:
-                raise clip_lost(job_id, f"The finished video arrived incomplete ({size} of {byte_length} bytes).")
+            # The size decides: a connection can break after the last byte, and urllib3 1.x does not report one that ends early.
+            if size != byte_length if isinstance(byte_length, int) else broken:
+                raise clip_lost(job_id, f"The connection was lost while downloading the finished video ({size} of {byte_length or 'unknown'} bytes arrived).")
             incomplete = False
             return path
-        except requests.RequestException:
-            raise clip_lost(job_id, "The connection was lost while downloading the finished video.") from None
         except OSError as e:
             raise clip_lost(job_id, f"The finished video could not be saved to {path} ({e.strerror}).") from None
         finally:

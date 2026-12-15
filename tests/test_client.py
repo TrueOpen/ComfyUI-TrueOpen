@@ -158,6 +158,12 @@ def test_deadline_cancels_the_job(gateway, run, overdue):
     assert gateway.count("POST", CANCEL) == 1
 
 
+def test_deadline_keeps_the_reason_the_server_gave(gateway, run, overdue):
+    gateway.on("POST", CANCEL, job("cancelled", error_code="revoked"))
+    with pytest.raises(TrueOpenError, match="key or account was disabled.*not billed"):
+        run()
+
+
 def test_deadline_without_a_confirmed_cancel_warns_about_billing(gateway, run, overdue):
     gateway.on("POST", CANCEL, error(503, "service_unavailable"))
     with pytest.raises(TrueOpenError) as e:
@@ -291,19 +297,18 @@ def test_job_that_vanished_covers_both_billing_outcomes(gateway, run):
         assert words in str(e.value)
 
 
-@pytest.mark.parametrize("polls, content", [
-    ([job("expired")], None),  # finished and billed, but nobody fetched it in time
-    ([job("completed")], [error(410, "video_content_gone")]),
-    ([job("completed")], [error(404, "video_not_found")]),  # gateway restarted after billing
-    ([job("expired", error_code="account_disabled")], None),
+@pytest.mark.parametrize("polls, content, reason", [
+    ([job("expired")], None, "expired before it was downloaded"),
+    ([job("completed")], [error(410, "video_content_gone")], "expired or was already downloaded"),
+    ([job("completed")], [error(404, "video_not_found")], "server restarted"),
+    ([job("expired", error_code="account_disabled")], None, "account is disabled"),
 ])
-def test_lost_clip_says_it_was_billed_and_who_to_contact(gateway, run, polls, content):
+def test_lost_clip_says_it_was_billed_and_who_to_contact(gateway, run, polls, content, reason):
     script(gateway, polls, content)
     with pytest.raises(TrueOpenError) as e:
         run()
-    for words in ["billed", "support@trueopen.ai", "vid_abc123"]:
+    for words in [reason, "was billed", "support@trueopen.ai", "vid_abc123"]:
         assert words in str(e.value)
-    assert "not billed" not in str(e.value)
 
 
 def test_key_revoked_while_polling(gateway, run):
@@ -340,6 +345,19 @@ def test_truncated_download_is_reported_and_leaves_no_file(gateway, run, tmp_pat
     assert "support@trueopen.ai" in str(e.value)
     assert gateway.count("GET", CONTENT) == 1  # the only copy is gone, asking again cannot help
     assert list((tmp_path / "out").iterdir()) == []
+
+
+@pytest.mark.parametrize("byte_length, kept", [(22, True), (23, False), (None, False)])
+def test_connection_lost_before_the_final_chunk(gateway, run, byte_length, kept):
+    data = clip()[2]
+    chunk = clip(b"%x\r\n%s\r\n" % (len(data), data), transfer_encoding="chunked")
+    script(gateway, [job("completed", byte_length=byte_length)], content=[chunk])
+    assert len(data) == 22
+    if kept:
+        assert run().read_bytes() == data
+    else:
+        with pytest.raises(TrueOpenError, match="22 of (23|unknown) bytes arrived.*was billed"):
+            run()
 
 
 def test_wrong_size_is_not_saved_as_a_good_clip(gateway, run, tmp_path):
@@ -452,11 +470,22 @@ def test_cancel_is_repeated_until_confirmed(gateway, run, first):
     assert gateway.count("POST", CANCEL) == 2
 
 
-@pytest.mark.parametrize("answer", [error(503, "service_unavailable"), error(401, "invalid_api_key"), job("processing")])
-def test_unconfirmed_cancel_is_shown_to_the_user(gateway, run, answer):
+def test_cancel_of_a_job_that_vanished(gateway, run):
+    script(gateway, [job("processing")])
+    gateway.on("POST", CANCEL, error(404, "video_not_found"))
+    with pytest.raises(TrueOpenError, match="no longer knows this video.*vid_abc123"):
+        run(interrupted=lambda: gateway.count("GET", JOB) >= 1)
+
+
+@pytest.mark.parametrize("answer, reason", [
+    (error(503, "service_unavailable"), "HTTP 503"),
+    (error(401, "invalid_api_key"), "invalid_api_key"),
+    (job("processing"), "status: processing"),
+])
+def test_unconfirmed_cancel_is_shown_to_the_user(gateway, run, answer, reason):
     script(gateway, [job("processing")])
     gateway.on("POST", CANCEL, answer)
-    with pytest.raises(TrueOpenError, match="may still finish and be billed.*vid_abc123"):
+    with pytest.raises(TrueOpenError, match=f"{reason}.*may still finish and be billed.*vid_abc123"):
         run(interrupted=lambda: gateway.count("GET", JOB) >= 1)
 
 

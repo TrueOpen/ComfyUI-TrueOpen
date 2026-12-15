@@ -73,7 +73,10 @@ class Gateway:
                 self.send_response(status)
                 for name, value in headers.items():
                     self.send_header(name, value)
-                self.send_header("content-length", str(len(data)))
+                if "transfer-encoding" in headers:
+                    self.close_connection = True  # the body is sent as it is, without the final chunk
+                else:
+                    self.send_header("content-length", str(len(data)))
                 self.end_headers()
                 self.wfile.write(data[: int(truncate)] if truncate else data)
                 if truncate:
