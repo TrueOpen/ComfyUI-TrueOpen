@@ -25,6 +25,13 @@ def fast(monkeypatch):
 
 
 @pytest.fixture
+def http_proxy(monkeypatch):
+    for name in ("NO_PROXY", "no_proxy", "HTTP_PROXY", "ALL_PROXY", "all_proxy"):
+        monkeypatch.delenv(name, raising=False)
+    return lambda url: monkeypatch.setenv("http_proxy", url)
+
+
+@pytest.fixture
 def run(gateway, tmp_path):
     def _run(interrupted=lambda: False, status=lambda text: None):
         return Client(KEY, interrupted, status, base_url=gateway.url).generate(
@@ -223,16 +230,15 @@ def test_unreachable_server_says_nothing_was_billed(tmp_path):
     assert "nothing was billed" in str(e.value).lower()
 
 
-def test_unreachable_proxy_says_nothing_was_billed(run, monkeypatch):
-    monkeypatch.setenv("no_proxy", "")
-    monkeypatch.setenv("http_proxy", "http://127.0.0.1:1")
+def test_unreachable_proxy_says_nothing_was_billed(tmp_path, http_proxy):
+    http_proxy("http://127.0.0.1:1")
+    c = Client(KEY, lambda: False, lambda text: None, base_url="http://trueopen.invalid")
     with pytest.raises(TrueOpenError, match="Nothing was billed"):
-        run()
+        c.generate(FIELDS, b"x", "image/png", tmp_path)
 
 
-def test_proxy_that_drops_the_connection_leaves_the_outcome_unknown(gateway, tmp_path, monkeypatch):
-    monkeypatch.setenv("no_proxy", "")
-    monkeypatch.setenv("http_proxy", gateway.url)
+def test_proxy_that_drops_the_connection_leaves_the_outcome_unknown(gateway, tmp_path, http_proxy):
+    http_proxy(gateway.url)
     gateway.on("POST", "http://trueopen.invalid/v1/videos", "drop")
     c = Client(KEY, lambda: False, lambda text: None, base_url="http://trueopen.invalid")
     with pytest.raises(TrueOpenError, match="may or may not be running"):
@@ -362,6 +368,11 @@ def test_read_only_output_folder_fails_before_submitting(gateway, run, monkeypat
     with pytest.raises(TrueOpenError, match="nothing was billed"):
         run()
     assert gateway.requests == []
+
+
+def test_output_folder_deleted_while_rendering_is_created_again(gateway, run, tmp_path):
+    script(gateway, [lambda: (tmp_path / "out").rmdir() or job("completed")])
+    assert run().exists()
 
 
 def test_clip_that_cannot_be_saved_is_reported_as_billed(gateway, run, tmp_path):

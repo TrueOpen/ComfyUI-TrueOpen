@@ -159,6 +159,7 @@ class Client:
         self._show_status("Downloading video")
         incomplete = False
         try:
+            output_dir.mkdir(parents=True, exist_ok=True)  # it may have been deleted while the video was rendering
             # Opened before the request, because the gateway deletes the clip as it answers. "x" never touches an existing file.
             with open(path, "xb") as f:
                 incomplete = True
@@ -190,7 +191,7 @@ class Client:
                 return self._request("GET", f"/v1/videos/{job_id}/content", timeout=(10, 60), stream=True)
             except (ApiError, ConnectionFailed) as e:
                 if e.status == 410:
-                    raise clip_lost(job_id, "The finished video has expired: TrueOpen keeps it for about 3 minutes and allows one download.") from None
+                    raise clip_lost(job_id, "The finished video has expired or was already downloaded: TrueOpen keeps it for about 3 minutes and allows one download.") from None
                 if e.status == 404:
                     raise clip_lost(job_id, "The finished video is no longer on the server, most likely because the server restarted.") from None
                 delay = _retry_delay(e)
