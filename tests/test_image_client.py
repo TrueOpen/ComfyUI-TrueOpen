@@ -100,6 +100,13 @@ def test_no_image_model_online(gateway, run, ids):
     assert gateway.count("POST", IMAGES) == 0
 
 
+@pytest.mark.parametrize("listing", [b"", b"[]", b'{"data": 1}', b'{"data": [{}]}', b'{"data": [{"id": null}]}'])
+def test_an_unreadable_listing_is_explained(gateway, run, listing):
+    gateway.on("GET", MODELS, (200, {"content-type": "application/json"}, listing))
+    with pytest.raises(TrueOpenError, match="unreadable answer.*Nothing was billed"):
+        run(image_answer())
+
+
 def test_a_listing_without_data_is_explained(gateway, run):
     gateway.on("GET", MODELS, (200, {"content-type": "application/json"}, b'{"data": null}'))
     with pytest.raises(TrueOpenError, match="image model is not available"):
@@ -384,6 +391,30 @@ def test_missing_certificates_are_explained(run, monkeypatch, tmp_path):
     monkeypatch.setenv("REQUESTS_CA_BUNDLE", str(tmp_path / "missing.pem"))
     with pytest.raises(TrueOpenError, match="missing.pem.*REQUESTS_CA_BUNDLE.*Nothing was billed"):
         run(image_answer())
+
+
+@pytest.mark.parametrize("answer", [b"", b"HTTP/1.1 407 Proxy Authentication Required\r\n\r\n"])
+def test_a_proxy_that_refuses_costs_nothing(monkeypatch, answer):
+    def serve():
+        connection, _ = proxy.accept()
+        connection.recv(65536)
+        connection.sendall(answer)
+        connection.close()
+
+    with socket.create_server(("127.0.0.1", 0)) as proxy:
+        threading.Thread(target=serve, daemon=True).start()
+        monkeypatch.setenv("https_proxy", f"http://127.0.0.1:{proxy.getsockname()[1]}")
+        client = ImageClient(KEY, lambda: False, lambda text: None, base_url="https://trueopen.invalid")
+        with pytest.raises(TrueOpenError, match="Could not reach TrueOpen.*Nothing was billed"):
+            client._create({"prompt": "x"})
+
+
+@pytest.mark.parametrize("address", ["http://user:secret@127.0.0.1:99999", "http://user:secret@127.0.0.1:port", "http://"])
+def test_a_wrong_proxy_address_is_explained_without_its_password(gateway, run, monkeypatch, address):
+    monkeypatch.setenv("http_proxy", address)
+    with pytest.raises(TrueOpenError, match="proxy address is not valid.*Nothing was billed") as e:
+        run(image_answer())
+    assert "secret" not in str(e.value) and gateway.requests == []
 
 
 def test_an_unsupported_proxy_is_explained(gateway, run, monkeypatch):

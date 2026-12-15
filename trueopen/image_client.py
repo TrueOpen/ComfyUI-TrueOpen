@@ -13,13 +13,14 @@ import ssl
 import threading
 import time
 from concurrent.futures import Future
+from urllib.parse import urlsplit
 
 import aiohttp
 import requests
 from PIL import Image
 
 from . import client
-from .client import ApiError, Cancelled, Client, ConnectionFailed, log
+from .client import Cancelled, Client, ConnectionFailed, log
 from .errors import SUPPORT, USAGE_URL, TrueOpenError, explain
 
 # The gateway stops an image after 90 s; the rest is time in the queue.
@@ -28,8 +29,6 @@ ANSWER_TIMEOUT = 180
 CONNECT_TIMEOUT = 30
 # Longest pause between two parts of an answer.
 STALL_TIMEOUT = 30
-# ValueError: the proxy address is not valid, or of a kind that is not supported.
-NEVER_SENT = (aiohttp.ClientConnectorError, aiohttp.ConnectionTimeoutError, aiohttp.ClientHttpProxyError, ValueError)
 # The gateway may ask for a pause of only a second, but every refused request adds a line to the usage page.
 MIN_RETRY_WAIT = 5
 
@@ -41,7 +40,7 @@ class _Connector(aiohttp.TCPConnector):
     the gateway, so the connection would stay open, and the image would be finished and billed.
     """
 
-    transport = None
+    transport = None  # stays None until the connection to TrueOpen is ready, so until then nothing has been sent
 
     async def connect(self, *args, **kwargs):
         connection = await super().connect(*args, **kwargs)
@@ -70,14 +69,13 @@ class ImageClient(Client):
         if status != 200:
             raise self._api_error(status, headers, body)
         try:
-            models = json.loads(body)["data"] or []
-        except (ValueError, TypeError, KeyError):
+            model = next((m for m in json.loads(body)["data"] or [] if "illustrious" in m["id"].lower()), None)
+        except (ValueError, TypeError, KeyError, AttributeError):
             raise ConnectionFailed("unreadable answer", sent=True) from None
-        for model in models:
-            if "illustrious" in model["id"].lower():
-                log.info("[TrueOpen] Creating an image with %s", self._hide_key(f"{model['id']}, price ${model.get('unit_price_usd')}"))
-                return model["id"]
-        raise TrueOpenError(explain("model_not_found", item=self.item))
+        if model is None:
+            raise TrueOpenError(explain("model_not_found", item=self.item))
+        log.info("[TrueOpen] Creating an image with %s", self._hide_key(f"{model['id']}, price ${model.get('unit_price_usd')}"))
+        return model["id"]
 
     def _create(self, payload):
         give_up_at = time.monotonic() + client.MAX_RETRY_WAIT
@@ -138,21 +136,29 @@ class ImageClient(Client):
         settings = self._session.merge_environment_settings(url, {}, None, None, None)
         proxy = requests.utils.select_proxy(url, settings["proxies"])
         if proxy:
-            proxy = requests.utils.prepend_scheme_if_needed(proxy, "http")
+            try:
+                proxy = requests.utils.prepend_scheme_if_needed(proxy, "http")
+                if not urlsplit(proxy).hostname:
+                    raise ValueError
+            except ValueError:
+                # The address is not shown, because it can contain a password.
+                raise ConnectionFailed("the proxy address is not valid", sent=False) from None
         bundle = requests.certs.where() if settings["verify"] is True else settings["verify"]
         try:
             certificates = ssl.create_default_context(**{"capath" if os.path.isdir(bundle) else "cafile": bundle})
         except OSError:
             raise TrueOpenError(f"Cannot read the certificates in {bundle}. Check REQUESTS_CA_BUNDLE and CURL_CA_BUNDLE.") from None
         headers = {"Authorization": f"Bearer {self._key}", "User-Agent": self._session.headers["User-Agent"]}
-        answer, body = None, bytearray()
+        answer, body, last_data = None, bytearray(), 0
 
         async def talk():
-            nonlocal answer
+            nonlocal answer, last_data
             async with session.request(method, url, json=payload, headers=headers, proxy=proxy, allow_redirects=False) as answer:
+                last_data = time.monotonic()
                 try:
-                    while data := await asyncio.wait_for(answer.content.readany(), STALL_TIMEOUT):
+                    while data := await answer.content.readany():
                         body.extend(data)
+                        last_data = time.monotonic()
                 except (aiohttp.ClientError, asyncio.TimeoutError):
                     pass  # what did arrive may still be complete
 
@@ -169,10 +175,12 @@ class ImageClient(Client):
                     request.cancel()
                     await asyncio.wait({request})
                     raise Cancelled
+                if answer is not None and time.monotonic() - last_data > STALL_TIMEOUT:
+                    connector.drop()
             try:
                 request.result()
             except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as e:
-                raise ConnectionFailed(type(e).__name__, sent=not isinstance(e, NEVER_SENT)) from None
+                raise ConnectionFailed(type(e).__name__, sent=connector.transport is not None) from None
             finally:
                 connector.drop()
         return answer.status, answer.headers, bytes(body)
