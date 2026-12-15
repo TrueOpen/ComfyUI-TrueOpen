@@ -255,6 +255,22 @@ def test_a_download_that_stalls_is_given_up(gateway, run, monkeypatch):
     assert time.monotonic() - started < 2
 
 
+def test_a_slow_download_that_keeps_going_is_not_given_up(gateway, run, monkeypatch):
+    monkeypatch.setattr(image_module, "STALL_TIMEOUT", 0.5)
+    _, headers, data = image_answer()
+
+    def answer():
+        head = "".join(f"{k}: {v}\r\n" for k, v in {**headers, "content-length": len(data)}.items())
+        gateway.connection.sendall(f"HTTP/1.1 200 OK\r\n{head}\r\n".encode())
+        step = len(data) // 15 + 1
+        for start in range(0, len(data), step):
+            time.sleep(0.1)
+            gateway.connection.sendall(data[start : start + step])
+        return "drop"
+
+    assert run(answer).size == (64, 48)
+
+
 def test_the_key_is_never_shown_even_if_the_server_repeats_it(gateway, run, caplog):
     caplog.set_level("INFO", "TrueOpen")
     gateway.on("GET", MODELS, image_models(f"illustrious-{KEY}"))
