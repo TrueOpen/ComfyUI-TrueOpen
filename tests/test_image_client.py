@@ -1,6 +1,6 @@
+import contextlib
 import gc
 import json
-import os
 import select
 import socket
 import ssl
@@ -217,6 +217,17 @@ def test_an_unusable_image_was_billed(run, answer):
     assert "was billed" in str(e.value) and "support@trueopen.ai" in str(e.value) and "req_42" in str(e.value)
 
 
+def test_the_content_type_does_not_matter_when_the_image_is_there(run):
+    assert run((200, {"content-type": "Application/JSON"}, image_answer()[2])).size == (64, 48)
+    assert run((200, {}, image_answer()[2])).size == (64, 48)
+
+
+def test_the_request_does_not_keep_comfyui_from_exiting(run):
+    seen = []
+    run(lambda: seen.extend(t.daemon for t in threading.enumerate() if t.name == "TrueOpen image") or image_answer())
+    assert seen == [True]
+
+
 def test_an_image_is_kept_when_only_the_end_of_the_answer_is_lost(run):
     status, headers, data = image_answer()
     chunked = b"%x\r\n%s\r\n" % (len(data), data)  # the closing chunk is missing
@@ -307,7 +318,7 @@ def test_cancel_while_waiting_for_a_slot(gateway, run):
     assert gateway.count("POST", IMAGES) == 1
 
 
-def test_an_image_that_is_already_arriving_is_kept(gateway, run):
+def test_an_image_that_is_already_arriving_is_kept(gateway, run, caplog):
     # once the answer has started, the image is paid for
     pressed = threading.Event()
     status, headers, data = image_answer()
@@ -323,6 +334,7 @@ def test_an_image_that_is_already_arriving_is_kept(gateway, run):
         return "drop"
 
     assert run(answer, interrupted=pressed.is_set).size == (64, 48)
+    assert "run the workflow again now" in caplog.text
 
 
 # ---------- proxy and certificates ----------
@@ -402,7 +414,7 @@ def test_a_server_with_an_unknown_certificate_is_refused(tls):
     server, context, _ = tls
 
     def serve():
-        with pytest.raises(OSError):
+        with contextlib.suppress(OSError):
             context.wrap_socket(server.accept()[0], server_side=True)
 
     threading.Thread(target=serve, daemon=True).start()
@@ -411,7 +423,22 @@ def test_a_server_with_an_unknown_certificate_is_refused(tls):
         client._create({"prompt": "x"})
 
 
-def test_cancel_closes_a_tls_connection_at_once(tls, monkeypatch):
+def relay(server, port):
+    """A proxy for one HTTPS connection."""
+    client, _ = server.accept()
+    client.recv(65536)
+    client.sendall(b"HTTP/1.1 200 OK\r\n\r\n")
+    with client, socket.create_connection(("127.0.0.1", port)) as target, contextlib.suppress(OSError):
+        while True:
+            for source in select.select([client, target], [], [])[0]:
+                data = source.recv(65536)
+                if not data:
+                    return
+                (target if source is client else client).sendall(data)
+
+
+@pytest.mark.parametrize("through_proxy", [False, True])
+def test_cancel_closes_a_tls_connection_at_once(tls, monkeypatch, through_proxy):
     """nginx does not answer the TLS goodbye while it waits for the gateway; it only notices that the TCP connection is closed."""
     server, context, certificate = tls
     monkeypatch.setenv("REQUESTS_CA_BUNDLE", certificate)
@@ -421,16 +448,16 @@ def test_cancel_closes_a_tls_connection_at_once(tls, monkeypatch):
         connection = context.wrap_socket(server.accept()[0], server_side=True)
         connection.recv(65536)
         pressed.set()
-        with socket.socket(fileno=os.dup(connection.fileno())) as tcp:
-            tcp.settimeout(10)
-            try:
-                while tcp.recv(65536):
-                    pass
-            except ConnectionResetError:
+        with contextlib.suppress(ConnectionResetError):
+            while socket.socket.recv(connection, 65536):  # reads below TLS
                 pass
         closed.set()
 
     threading.Thread(target=serve, daemon=True).start()
+    if through_proxy:
+        proxy = socket.create_server(("127.0.0.1", 0))
+        monkeypatch.setenv("https_proxy", f"http://127.0.0.1:{proxy.getsockname()[1]}")
+        threading.Thread(target=relay, args=(proxy, server.getsockname()[1]), daemon=True).start()
     client = ImageClient(KEY, pressed.is_set, lambda text: None, base_url=f"https://localhost:{server.getsockname()[1]}")
     gc.disable()  # collecting the abandoned connection would close it too, but only some time later
     try:

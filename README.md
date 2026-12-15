@@ -89,7 +89,7 @@ The node gives its image to the next node. Connect **Save Image**, as the exampl
 
 You pay per second of video, at the 480p or 720p price, and per image. The prices are on <https://platform.trueopen.ai/pricing>. The ComfyUI log shows the estimated cost of each video and the price of each image.
 
-- Failed and cancelled videos and images are not billed. If you cancel after a video has finished, it is billed and the node still saves it. An image that finishes in the same moment as you cancel can be billed too, and so is a finished image that is lost because the connection breaks during its download.
+- Failed and cancelled videos and images are not billed. If you cancel after a video has finished, it is billed and the node still saves it. If you cancel while a finished image is being downloaded, it is billed too; run the workflow again right away, without changes, to save it. Also billed is a finished image that is lost because the connection breaks during its download.
 - Running the same workflow again right after it succeeded, without changes, reuses the result and costs nothing. ComfyUI usually forgets the result when you run a different workflow in between, and always when you restart it or use `--cache-none`; the next run then makes and bills a new one. To work on a finished video or image, load its file from the output folder.
 - The seed stays fixed, so that running the same workflow twice in a row does not bill twice. Change it to get another result. If you set `control_after_generate` to anything but `fixed`, every run makes and bills a new one.
 

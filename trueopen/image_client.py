@@ -87,10 +87,10 @@ class ImageClient(Client):
             except ConnectionFailed as e:
                 raise TrueOpenError(_unknown_outcome("the connection was lost") if e.sent else f"{e} Nothing was billed.") from None
             if status == 200:
-                # Anything but JSON came from something in between, such as a proxy.
-                if "json" not in headers.get("content-type", ""):
-                    raise TrueOpenError(_unknown_outcome("the server sent an unexpected answer"))
-                return self._decode(body, headers.get("x-request-id"))
+                image = self._decode(headers, body)
+                if self._interrupted():
+                    log.warning("[TrueOpen] The image was finished and billed before the cancel. To save it, run the workflow again now, without changes.")
+                return image
             error = self._api_error(status, headers, body)
             if status == 429:
                 self._wait_for_slot(error, give_up_at, MIN_RETRY_WAIT)
@@ -100,12 +100,15 @@ class ImageClient(Client):
             else:
                 raise TrueOpenError(f"{error} Nothing was billed.")
 
-    def _decode(self, body, request_id):
+    def _decode(self, headers, body):
         try:
             image = Image.open(io.BytesIO(base64.b64decode(json.loads(body)["data"][0]["b64_json"])))
             return image.convert("RGB")
         except (ValueError, TypeError, LookupError, OSError, SyntaxError):
-            request_id = self._hide_key(request_id or "unknown")
+            # Anything but JSON came from something in between, such as a proxy.
+            if "json" not in headers.get("content-type", "").lower():
+                raise TrueOpenError(_unknown_outcome("the server sent an unexpected answer")) from None
+            request_id = self._hide_key(headers.get("x-request-id", "unknown"))
             raise TrueOpenError(
                 f"The finished image did not arrive complete. It was billed. Contact {SUPPORT} with request ID {request_id}."
             ) from None
@@ -126,7 +129,7 @@ class ImageClient(Client):
 
         # ComfyUI already runs an event loop in this thread, so the request gets a thread of its own. A daemon thread
         # does not keep ComfyUI from exiting; the connection then closes and the image is refunded.
-        threading.Thread(target=run, daemon=True).start()
+        threading.Thread(target=run, name="TrueOpen image", daemon=True).start()
         return result.result()
 
     async def _exchange(self, method, path, timeout, payload):
