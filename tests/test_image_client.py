@@ -26,7 +26,7 @@ def fast(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def no_proxy_settings(monkeypatch):
-    for name in ("HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"):
+    for name in ("HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"):
         monkeypatch.delenv(name, raising=False)
 
 
@@ -147,20 +147,18 @@ def test_errors_are_explained_and_not_retried(gateway, run, status, code, expect
 
 @pytest.mark.parametrize("code, words", [("rate_limit_exceeded", "rate limit"), ("capacity_exceeded", "capacity")])
 def test_429_waits_for_retry_after_then_succeeds(gateway, run, code, words):
-    seen = []
-    started = time.monotonic()
-    run(error(429, code, retry_after="1"), image_answer(), status=seen.append)
-    assert time.monotonic() - started >= 1
-    assert gateway.count("POST", IMAGES) == 2
+    seen, times = [], []
+    run(lambda: times.append(time.monotonic()) or error(429, code, retry_after="1"), lambda: times.append(time.monotonic()) or image_answer(), status=seen.append)
+    assert len(times) == gateway.count("POST", IMAGES) == 2 and times[1] - times[0] >= 1
     assert any(words in text.lower() for text in seen)
 
 
 def test_429_is_not_repeated_every_second(gateway, run, monkeypatch):
     # every refusal leaves a line on the usage page, and the gateway asks for only 1 or 2 seconds
     monkeypatch.setattr(image_module, "MIN_RETRY_WAIT", 1.5)
-    started = time.monotonic()
-    run(error(429, "capacity_exceeded", retry_after="1"), image_answer())
-    assert time.monotonic() - started >= 1.5
+    times = []
+    run(lambda: times.append(time.monotonic()) or error(429, "capacity_exceeded", retry_after="1"), lambda: times.append(time.monotonic()) or image_answer())
+    assert times[1] - times[0] >= 1.5
 
 
 def test_429_gives_up_in_the_end(run, monkeypatch):
@@ -169,7 +167,7 @@ def test_429_gives_up_in_the_end(run, monkeypatch):
         run(error(429, "capacity_exceeded", retry_after="1"))
 
 
-@pytest.mark.parametrize("answer", ["drop", (502, {"content-type": "text/html"}, b"<html>"), (504, {}, b"")])
+@pytest.mark.parametrize("answer", ["drop", (502, {"content-type": "text/html"}, b"<html>"), (504, {}, b""), (200, {"content-type": "text/html"}, b"<html>")])
 def test_a_lost_answer_is_not_repeated_and_warns_about_billing(gateway, run, answer):
     with pytest.raises(TrueOpenError) as e:
         run(answer)
@@ -205,7 +203,6 @@ def test_redirects_are_not_followed(gateway, run):
         image_answer(b"\x89PNG\r\n\x1a\n" + bytes(40), x_request_id="req_42"),
         (200, {"content-type": "application/json", "x-request-id": "req_42"}, b'{"data": []}'),
         (200, {"content-type": "application/json", "x-request-id": "req_42"}, b'{"data": [{"b64_json": null}]}'),
-        (200, {"content-type": "text/html", "x-request-id": "req_42"}, b"<html>"),
         (200, {**image_answer()[1], "x-request-id": "req_42", "x-truncate": "40"}, image_answer()[2]),  # the connection broke
     ],
 )
@@ -213,6 +210,20 @@ def test_an_unusable_image_was_billed(run, answer):
     with pytest.raises(TrueOpenError) as e:
         run(answer)
     assert "was billed" in str(e.value) and "support@trueopen.ai" in str(e.value) and "req_42" in str(e.value)
+
+
+def test_an_image_is_kept_when_only_the_end_of_the_answer_is_lost(run):
+    status, headers, data = image_answer()
+    chunked = b"%x\r\n%s\r\n" % (len(data), data)  # the closing chunk is missing
+    assert run((status, {**headers, "transfer-encoding": "chunked"}, chunked)).size == (64, 48)
+
+
+def test_the_key_is_never_shown_even_if_the_server_repeats_it(gateway, run, caplog):
+    caplog.set_level("INFO", "TrueOpen")
+    gateway.on("GET", MODELS, image_models(f"illustrious-{KEY}"))
+    with pytest.raises(TrueOpenError) as e:
+        run(image_answer(b"not an image", x_request_id=KEY))
+    assert KEY not in str(e.value) and KEY not in caplog.text and "***" in caplog.text
 
 
 def test_the_key_is_never_shown(run):
@@ -246,6 +257,30 @@ def test_cancel_before_the_request(gateway, run):
     assert gateway.count("POST", IMAGES) == 0
 
 
+def test_cancel_while_looking_up_the_model(gateway, run):
+    pressed = threading.Event()
+    gateway.on("GET", MODELS, lambda: pressed.set() or time.sleep(3) or "drop")
+    started = time.monotonic()
+    with pytest.raises(Cancelled):
+        run(image_answer(), interrupted=pressed.is_set)
+    assert time.monotonic() - started < 2 and gateway.count("POST", IMAGES) == 0
+
+
+def test_cancel_while_an_error_is_arriving(gateway, run):
+    pressed = threading.Event()
+
+    def answer():
+        gateway.connection.sendall(b"HTTP/1.1 503 Service Unavailable\r\ncontent-length: 100\r\n\r\n{")
+        pressed.set()
+        time.sleep(3)
+        return "drop"
+
+    started = time.monotonic()
+    with pytest.raises(Cancelled):
+        run(answer, interrupted=pressed.is_set)
+    assert time.monotonic() - started < 2
+
+
 def test_cancel_while_waiting_for_a_slot(gateway, run):
     pressed = threading.Event()
     with pytest.raises(Cancelled):
@@ -274,7 +309,8 @@ def test_an_image_that_is_already_arriving_is_kept(gateway, run):
 # ---------- proxy and certificates ----------
 
 
-def test_the_system_proxy_is_used(gateway, run, monkeypatch):
+@pytest.mark.parametrize("scheme", ["http://", ""])  # requests accepts an address without a scheme, so users have them
+def test_the_system_proxy_is_used(gateway, run, monkeypatch, scheme):
     seen = []
 
     def serve():
@@ -291,7 +327,7 @@ def test_the_system_proxy_is_used(gateway, run, monkeypatch):
     threading.Thread(target=serve, daemon=True).start()
 
     def then_use_the_proxy():
-        monkeypatch.setenv("http_proxy", f"http://127.0.0.1:{proxy.getsockname()[1]}")
+        monkeypatch.setenv("http_proxy", f"{scheme}127.0.0.1:{proxy.getsockname()[1]}")
         return image_models("onomaai/illustrious-xl-2.0")
 
     gateway.on("GET", MODELS, then_use_the_proxy)
@@ -300,6 +336,23 @@ def test_the_system_proxy_is_used(gateway, run, monkeypatch):
     proxy.close()
     assert seen == [f"POST {gateway.url}{IMAGES} HTTP/1.1"]
     assert gateway.count("POST", IMAGES) == 0
+
+
+def test_a_proxy_that_never_answers_does_not_hang(monkeypatch):
+    monkeypatch.setattr(image_module, "CONNECT_TIMEOUT", 0.5)
+    with socket.create_server(("127.0.0.1", 0)) as silent:
+        monkeypatch.setenv("https_proxy", f"http://127.0.0.1:{silent.getsockname()[1]}")
+        client = ImageClient(KEY, lambda: False, lambda text: None, base_url="https://trueopen.invalid")
+        started = time.monotonic()
+        with pytest.raises(TrueOpenError, match="Could not reach TrueOpen.*Nothing was billed"):
+            client._create({"prompt": "x"})
+        assert time.monotonic() - started < 3
+
+
+def test_missing_certificates_are_explained(run, monkeypatch, tmp_path):
+    monkeypatch.setenv("REQUESTS_CA_BUNDLE", str(tmp_path / "missing.pem"))
+    with pytest.raises(TrueOpenError, match="missing.pem.*REQUESTS_CA_BUNDLE.*Nothing was billed"):
+        run(image_answer())
 
 
 def test_an_unsupported_proxy_is_explained(gateway, run, monkeypatch):

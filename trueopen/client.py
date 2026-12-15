@@ -267,10 +267,13 @@ class Client:
             code, param, detail = None, None, ""
         fallback = {413: "request_too_large", 502: "service_unavailable", 503: "service_unavailable", 504: "service_unavailable"}
         # 451: the safety check refused the finished image; some gateway versions send it without a useful code.
-        message = explain("content_policy" if status == 451 else code or fallback.get(status), detail, self.item).replace(self._key, "***")
-        reason = ", ".join(str(x) for x in (code, param, f"HTTP {status}", headers.get("x-request-id")) if x).replace(self._key, "***")
+        message = explain("content_policy" if status == 451 else code or fallback.get(status), detail, self.item)
+        reason = ", ".join(str(x) for x in (code, param, f"HTTP {status}", headers.get("x-request-id")) if x)
         retry_after = headers.get("retry-after", "")
-        return ApiError(status, code, message, reason, int(retry_after) if retry_after.isdigit() else None)
+        return ApiError(status, code, self._hide_key(message), self._hide_key(reason), int(retry_after) if retry_after.isdigit() else None)
+
+    def _hide_key(self, text):
+        return text.replace(self._key, "***")
 
     def _unknown_outcome(self, reason):
         return TrueOpenError(
