@@ -1,4 +1,6 @@
+import base64
 import importlib.util
+import io
 import json
 import sys
 import threading
@@ -6,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -47,6 +50,22 @@ def clip(data=b"\x00\x00\x00\x18ftypmp42clip-bytes", **headers):
     return 200, {"content-type": "video/mp4", **_names(headers)}, data
 
 
+def image_models(*ids):
+    models = [{"id": i, "modality": "image", "billing_unit": "image", "unit_price_usd": "0.02"} for i in ids]
+    return 200, {"content-type": "application/json"}, json.dumps({"data": models}).encode()
+
+
+def png(size=(64, 48), color=(255, 0, 0)):
+    buffer = io.BytesIO()
+    Image.new("RGB", size, color).save(buffer, "png")
+    return buffer.getvalue()
+
+
+def image_answer(data=None, **headers):
+    encoded = base64.b64encode(png() if data is None else data).decode()
+    return 200, {"content-type": "application/json", **_names(headers)}, json.dumps({"created": 1, "data": [{"b64_json": encoded}]}).encode()
+
+
 class Gateway:
     """Scripted stand-in for the API: each route plays its responses in order and repeats the last one."""
 
@@ -61,6 +80,7 @@ class Gateway:
             def handle_any(self):
                 body = self.rfile.read(int(self.headers.get("content-length") or 0))
                 gateway.requests.append((self.command, self.path, dict(self.headers), body))
+                gateway.connection = self.connection
                 script = gateway.routes[(self.command, self.path)]
                 response = script.pop(0) if len(script) > 1 else script[0]
                 if callable(response):

@@ -3,6 +3,7 @@ import logging
 from pathlib import Path
 
 import numpy as np
+import torch
 from PIL import Image
 
 import comfy.model_management
@@ -13,11 +14,14 @@ from server import PromptServer
 from .client import Cancelled, Client
 from .config import load_api_key
 from .errors import TrueOpenError
+from .image_client import ImageClient
 
 MODELS = {
     "480p": "wan-ai/wan2.2-i2v-a14b",
     "720p": "wan-ai/wan2.2-i2v-a14b-720p",
 }
+# The sizes SDXL models such as Illustrious were trained on.
+IMAGE_SIZES = ["1024x1024", "896x1152", "832x1216", "768x1344", "1152x896", "1216x832", "1344x768"]
 MAX_IMAGE_EDGE = 2048
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 # The API reads the seed as a JavaScript number.
@@ -61,10 +65,41 @@ class TrueOpenImageToVideo:
         try:
             path = client.generate(fields, data, mime, Path(folder_paths.get_output_directory()) / "trueopen")
         except Cancelled:
-            comfy.model_management.interrupt_current_processing(False)
-            raise comfy.model_management.InterruptProcessingException() from None
+            stop_workflow()
         preview = {"filename": path.name, "subfolder": "trueopen", "type": "output"}
         return {"ui": {"images": [preview], "animated": (True,)}, "result": (InputImpl.VideoFromFile(str(path)),)}
+
+
+class TrueOpenTextToImage:
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "prompt": ("STRING", {"multiline": True, "default": "", "tooltip": "What to draw. Tags separated by commas work best."}),
+                "negative_prompt": ("STRING", {"multiline": True, "default": "", "tooltip": "What to avoid. Optional."}),
+                "size": (IMAGE_SIZES, {"tooltip": "Width x height. Every size has the same price."}),
+                "seed": ("INT", {"default": 0, "min": 0, "max": MAX_SEED, "control_after_generate": "fixed", "tooltip": "Every new seed creates and bills a new image."}),
+            },
+            "hidden": {"node_id": "UNIQUE_ID"},
+        }
+
+    RETURN_TYPES = ("IMAGE",)
+    FUNCTION = "generate"
+    CATEGORY = "TrueOpen"
+    DESCRIPTION = "Creates an image from text with the TrueOpen API. Connect Save Image to keep it. Billed to your TrueOpen balance."
+
+    def generate(self, prompt, negative_prompt, size, seed, node_id=None):
+        client = ImageClient(load_api_key(), comfy.model_management.processing_interrupted, lambda text: show_status(text, node_id))
+        try:
+            picture = client.generate({"prompt": prompt, "negative_prompt": negative_prompt, "size": size, "seed": seed})
+        except Cancelled:
+            stop_workflow()
+        return (torch.from_numpy(np.array(picture, dtype=np.float32) / 255)[None],)
+
+
+def stop_workflow():
+    comfy.model_management.interrupt_current_processing(False)
+    raise comfy.model_management.InterruptProcessingException() from None
 
 
 def encode_image(image):

@@ -1,6 +1,7 @@
 """TrueOpen video API: submit a job, wait for it, download the clip once. Independent of ComfyUI."""
 
 import io
+import json
 import logging
 import re
 import tempfile
@@ -63,6 +64,8 @@ class _Bearer(requests.auth.AuthBase):
 
 
 class Client:
+    item = "video"
+
     def __init__(self, api_key, interrupted, show_status, base_url=API_BASE):
         """interrupted() tells whether the user pressed cancel; show_status(text) displays progress."""
         self._key = api_key
@@ -113,24 +116,28 @@ class Client:
                 job = self._json("POST", "/v1/videos", data=io.BytesIO(body), headers={"Content-Type": content_type}, timeout=(15, 120))
             except ApiError as e:
                 if e.status == 429:
-                    delay = e.retry_after or DEFAULT_RETRY_AFTER
-                    if time.monotonic() + delay > give_up_at:
-                        raise TrueOpenError(f"{e} Nothing was billed.") from None
-                    reason = "TrueOpen is at capacity" if e.code == "capacity_exceeded" else "Rate limit reached"
-                    self._show_status(f"{reason}, trying again in {delay:g} s")
-                    log.info("[TrueOpen] %s, trying again in %g s", reason, delay)
-                    self._sleep(delay)
+                    self._wait_for_slot(e, give_up_at)
                     continue
                 # Without an error code the answer came from something in between, such as a proxy.
                 if e.code is None and e.status >= 500:
-                    raise TrueOpenError(_unknown_outcome(f"HTTP {e.status}")) from None
+                    raise self._unknown_outcome(f"HTTP {e.status}") from None
                 raise
             except ConnectionFailed as e:
-                raise TrueOpenError(_unknown_outcome("the connection was lost") if e.sent else f"{e} Nothing was billed.") from None
+                raise (self._unknown_outcome("the connection was lost") if e.sent else TrueOpenError(f"{e} Nothing was billed.")) from None
             # The ID becomes part of a URL and a file name.
             if not isinstance(job.get("id"), str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", job["id"]):
-                raise TrueOpenError(_unknown_outcome("the server sent an unexpected answer"))
+                raise self._unknown_outcome("the server sent an unexpected answer")
             return job
+
+    def _wait_for_slot(self, error, give_up_at, at_least=0):
+        """Wait as long as a 429 answer asks for, or give up."""
+        delay = max(error.retry_after or DEFAULT_RETRY_AFTER, at_least)
+        if time.monotonic() + delay > give_up_at:
+            raise TrueOpenError(f"{error} Nothing was billed.") from None
+        reason = "TrueOpen is at capacity" if error.code == "capacity_exceeded" else "Rate limit reached"
+        self._show_status(f"{reason}, trying again in {delay:g} s")
+        log.info("[TrueOpen] %s, trying again in %g s", reason, delay)
+        self._sleep(delay)
 
     def _wait_until_finished(self, job):
         job_id = job["id"]
@@ -244,22 +251,32 @@ class Client:
         if response.status_code in (200, 202):
             return response
         with response:
-            raise self._api_error(response)
+            try:
+                body = response.content
+            except requests.RequestException:
+                body = b""
+        raise self._api_error(response.status_code, response.headers, body)
 
-    def _api_error(self, response):
-        status = response.status_code
+    def _api_error(self, status, headers, body):
         if 300 <= status < 400:
             return ApiError(status, None, "TrueOpen answered with an unexpected redirect, which was not followed. Check your proxy settings.", f"HTTP {status}")
         try:
-            error = response.json()["error"]
+            error = json.loads(body)["error"]
             code, param, detail = error.get("code"), error.get("param"), str(error.get("message") or "")
-        except (ValueError, KeyError, TypeError, AttributeError, requests.RequestException):
+        except (ValueError, KeyError, TypeError, AttributeError):
             code, param, detail = None, None, ""
         fallback = {413: "request_too_large", 502: "service_unavailable", 503: "service_unavailable", 504: "service_unavailable"}
-        message = explain(code or fallback.get(status), detail).replace(self._key, "***")
-        reason = ", ".join(str(x) for x in (code, param, f"HTTP {status}", response.headers.get("x-request-id")) if x).replace(self._key, "***")
-        retry_after = response.headers.get("retry-after", "")
+        # 451: the safety check refused the finished image; some gateway versions send it without a useful code.
+        message = explain("content_policy" if status == 451 else code or fallback.get(status), detail, self.item).replace(self._key, "***")
+        reason = ", ".join(str(x) for x in (code, param, f"HTTP {status}", headers.get("x-request-id")) if x).replace(self._key, "***")
+        retry_after = headers.get("retry-after", "")
         return ApiError(status, code, message, reason, int(retry_after) if retry_after.isdigit() else None)
+
+    def _unknown_outcome(self, reason):
+        return TrueOpenError(
+            f"TrueOpen did not confirm the request ({reason}), so the {self.item} may still be made and billed. It was not sent again, "
+            f"to avoid paying twice. Check {USAGE_URL} before running the workflow again."
+        )
 
     def _sleep(self, seconds):
         until = time.monotonic() + seconds
@@ -298,13 +315,6 @@ def _vanished(job_id):
         f"TrueOpen no longer knows this video, most likely because the server restarted. An unfinished video is refunded "
         f"automatically. Check {USAGE_URL} before running the workflow again: if this video was billed, contact {SUPPORT} "
         f"with job ID {job_id}."
-    )
-
-
-def _unknown_outcome(reason):
-    return (
-        f"TrueOpen did not confirm the request ({reason}), so the video may or may not be running. It was not sent again, "
-        f"to avoid paying twice. Check {USAGE_URL} before running the workflow again."
     )
 
 

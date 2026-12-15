@@ -1,8 +1,13 @@
 # ComfyUI-TrueOpen
 
-A ComfyUI node that turns an image into a video with the [TrueOpen](https://platform.trueopen.ai) API. The video is rendered on TrueOpen's servers, so you do not need a GPU. The node is free; each video is billed to your TrueOpen balance.
+ComfyUI nodes for the [TrueOpen](https://platform.trueopen.ai) API. Everything is rendered on TrueOpen's servers, so you do not need a GPU.
 
-Tested with ComfyUI v0.49.0. The node uses only libraries that ship with ComfyUI.
+- **TrueOpen Image to Video** turns an image into a video.
+- **TrueOpen Text to Image** draws an image from a prompt.
+
+The nodes are free; each video and image is billed to your TrueOpen balance.
+
+Tested with ComfyUI v0.49.0. The nodes use only libraries that ship with ComfyUI.
 
 ## Install
 
@@ -22,7 +27,7 @@ ComfyUI-Manager 4 turns off installs from a Git URL by default, and offers them 
 3. Start ComfyUI again with the same two options.
 4. In the main menu, click **Manage Extensions**, then **Install via Git URL**, and enter `https://github.com/TrueOpen/ComfyUI-TrueOpen`.
 
-Restart ComfyUI after either method. The node is under **TrueOpen > TrueOpen Image to Video**.
+Restart ComfyUI after either method. The nodes are in the **TrueOpen** category.
 
 ## Set your API key
 
@@ -44,7 +49,7 @@ Create a key at <https://platform.trueopen.ai/keys>, then use one of these:
 
 If both are set, the environment variable is used.
 
-The node has no field for the key on purpose: ComfyUI saves every field into the workflow and into the files it creates. Never type the key into a prompt.
+The nodes have no field for the key on purpose: ComfyUI saves every field into the workflow and into the files it creates. Never type the key into a prompt.
 
 ## Make a video
 
@@ -65,13 +70,28 @@ The video is saved to `ComfyUI/output/trueopen/` and shown on the node. You can 
 | `duration_seconds` | 1 to 5. |
 | `seed` | Each new seed makes a new video. |
 
+## Make an image
+
+1. Open `example_workflows/text_to_image.json`.
+2. Write a prompt. The model is Illustrious XL, made for anime and illustration; tags separated by commas work best.
+3. Click **Run**. An image usually takes less than half a minute, longer when there is a queue.
+
+The node gives its image to the next node. Connect **Save Image**, as the example does, to keep it.
+
+| Input | Notes |
+| --- | --- |
+| `prompt` | Required, up to 4000 characters. |
+| `negative_prompt` | Optional, up to 2000 characters. |
+| `size` | Width x height. Every size has the same price. |
+| `seed` | Each new seed makes a new image. |
+
 ## Price
 
-You pay per second of video, at the 480p or 720p price on <https://platform.trueopen.ai/pricing>. The ComfyUI log shows the estimated cost of each video.
+You pay per second of video, at the 480p or 720p price, and per image. The prices are on <https://platform.trueopen.ai/pricing>. The ComfyUI log shows the estimated cost of each video and the price of each image.
 
-- Failed and cancelled videos are not billed. If you cancel after the video has finished, it is billed and the node still saves it.
-- Running the same workflow again right after it succeeded, without changes, reuses the video and costs nothing. ComfyUI usually forgets the video when you run a different workflow in between, and always when you restart it or use `--cache-none`; the next run then makes and bills a new one. To work on a finished video, load its file from the output folder.
-- The seed stays fixed, so that running the same workflow twice in a row does not bill twice. Change it to get another video. If you set `control_after_generate` to anything but `fixed`, every run makes and bills a new video.
+- Failed and cancelled videos and images are not billed. If you cancel after a video has finished, it is billed and the node still saves it. An image that finishes in the same moment as you cancel can be billed too.
+- Running the same workflow again right after it succeeded, without changes, reuses the result and costs nothing. ComfyUI usually forgets the result when you run a different workflow in between, and always when you restart it or use `--cache-none`; the next run then makes and bills a new one. To work on a finished video or image, load its file from the output folder.
+- The seed stays fixed, so that running the same workflow twice in a row does not bill twice. Change it to get another result. If you set `control_after_generate` to anything but `fixed`, every run makes and bills a new one.
 
 See every charge at <https://platform.trueopen.ai/usage>.
 
@@ -86,11 +106,12 @@ See every charge at <https://platform.trueopen.ai/usage>.
 | `account_disabled` | Contact support. |
 | `content_policy` | Change the prompt or image. The same request will be refused again. |
 | `invalid_parameter` | Correct the input named in the message. |
-| `model_not_found` | Check that your key may use the video models, then update this node. |
-| `rate_limit_exceeded` | You have too many requests or videos running. The node waits and tries again for up to 10 minutes. |
+| `model_not_found`, or the model is not available to your API key | Check that your key may use the video or image model, and that the model is online, then update this node. |
+| `rate_limit_exceeded` | You have too many requests, videos or images running. The node waits and tries again for up to 10 minutes. |
 | `capacity_exceeded` | TrueOpen is busy. The node waits and tries again for up to 10 minutes. If a queued video fails with this, run it again later. |
-| `service_unavailable`, `upstream_timeout`, `upstream_...`, `internal_error` | A problem at TrueOpen. Run it again in a few minutes. |
+| `service_unavailable`, `upstream_timeout`, `request_timeout`, `upstream_...`, `internal_error` | A problem at TrueOpen. Run it again in a few minutes. |
 | TrueOpen did not confirm the request, or did not confirm that the video was stopped | The connection broke, or a proxy answered with HTTP 502 or 504. Check <https://platform.trueopen.ai/usage> before running again, so you do not pay twice. |
+| The finished image did not arrive complete | The connection broke during the download. Email support with the request ID from the message. |
 | TrueOpen no longer knows this video | The server restarted. Unfinished videos are refunded. Check <https://platform.trueopen.ai/usage>; if the video was billed, email support with the job ID. |
 | `video_content_gone`, or the video was billed but could not be downloaded | Email support with the job ID from the message. |
 
@@ -98,12 +119,12 @@ Support: <support@trueopen.ai>
 
 ## Privacy
 
-The node talks only to `https://llm.trueopen.ai`, does not follow redirects, does not update itself, and sends no usage data. It uploads your image, prompts and settings to create the video.
+The nodes talk only to `https://llm.trueopen.ai`, do not follow redirects, do not update themselves, and send no usage data. They upload your image, prompts and settings to create the video or image.
 
 ## Development
 
 ```bash
-pip install pytest requests
+pip install pytest requests aiohttp pillow
 python -m pytest tests -c tests/pytest.ini
 ```
 
