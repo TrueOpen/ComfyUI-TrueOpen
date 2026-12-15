@@ -70,7 +70,7 @@ The video is saved to `ComfyUI/output/trueopen/` and shown on the node. You can 
 You pay per second of video, at the 480p or 720p price on <https://platform.trueopen.ai/pricing>. The ComfyUI log shows the estimated cost of each video.
 
 - Failed and cancelled videos are not billed. If you cancel after the video has finished, it is billed and the node still saves it.
-- Running the same workflow again after it succeeded, without changes, reuses the video and costs nothing, until ComfyUI restarts or clears its cache. The seed stays fixed for this reason; change it to get another video. If you set `control_after_generate` to anything but `fixed`, every run makes and bills a new video.
+- Running the same workflow again after it succeeded, without changes, reuses the video and costs nothing, until ComfyUI restarts or clears its cache. With `--cache-none`, every run is billed. The seed stays fixed for this reason; change it to get another video. If you set `control_after_generate` to anything but `fixed`, every run makes and bills a new video.
 
 See every charge at <https://platform.trueopen.ai/usage>.
 

@@ -121,9 +121,16 @@ def test_409_while_downloading_is_not_an_error(gateway, run):
     assert run().exists()
 
 
-def test_missing_timestamps_do_not_abandon_a_submitted_job(gateway, run):
-    script(gateway, [job("completed")], submit=[job("queued", created_at=None, expires_at=None)])
-    assert run().exists()
+@pytest.mark.parametrize("created_at", [None, 1000])
+@pytest.mark.parametrize("expires_at", [None, 1510])
+def test_missing_timestamps_fall_back_to_the_minimum_wait(gateway, run, monkeypatch, created_at, expires_at):
+    monkeypatch.setattr(client_module, "MIN_JOB_WAIT", 0)
+    script(gateway, [job("processing")] * 3 + [job("completed")], submit=[job("queued", created_at=created_at, expires_at=expires_at)])
+    if created_at and expires_at:
+        assert run().exists()
+    else:
+        with pytest.raises(TrueOpenError, match="did not finish in time"):
+            run()
 
 
 def test_every_request_uses_the_id_from_the_submission(gateway, run, tmp_path):
@@ -282,6 +289,7 @@ def test_job_that_vanished_covers_both_billing_outcomes(gateway, run):
     ([job("expired")], None),  # finished and billed, but nobody fetched it in time
     ([job("completed")], [error(410, "video_content_gone")]),
     ([job("completed")], [error(404, "video_not_found")]),  # gateway restarted after billing
+    ([job("expired", error_code="account_disabled")], None),
 ])
 def test_lost_clip_says_it_was_billed_and_who_to_contact(gateway, run, polls, content):
     script(gateway, polls, content)
@@ -357,11 +365,14 @@ def test_read_only_output_folder_fails_before_submitting(gateway, run, monkeypat
 
 
 def test_clip_that_cannot_be_saved_is_reported_as_billed(gateway, run, tmp_path):
-    (tmp_path / "out" / "vid_abc123.mp4").mkdir(parents=True)  # makes opening the file fail
+    existing = tmp_path / "out" / "vid_abc123.mp4"
+    existing.parent.mkdir()
+    existing.write_text("someone else's file")
     script(gateway, [job("completed")])
     with pytest.raises(TrueOpenError, match="could not be saved.*was billed.*vid_abc123"):
         run()
     assert gateway.count("GET", CONTENT) == 0
+    assert existing.read_text() == "someone else's file"
 
 
 @pytest.mark.parametrize("bad_id", ["../../evil", None, ""])
@@ -406,6 +417,14 @@ def test_cancel_too_late_keeps_the_paid_clip(gateway, run, tmp_path, caplog):
     caplog.set_level(logging.INFO)
     assert run(interrupted=lambda: gateway.count("GET", JOB) >= 1) == tmp_path / "out" / "vid_abc123.mp4"
     assert "already finished" in caplog.text
+
+
+@pytest.mark.parametrize("code", [None, "account_disabled"])
+def test_cancel_after_the_paid_clip_was_dropped_says_it_was_billed(gateway, run, code):
+    script(gateway, [job("processing")])
+    gateway.on("POST", CANCEL, job("expired", error_code=code))
+    with pytest.raises(TrueOpenError, match="was billed.*support@trueopen.ai.*vid_abc123"):
+        run(interrupted=lambda: gateway.count("GET", JOB) >= 1)
 
 
 @pytest.mark.parametrize("first", [

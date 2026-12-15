@@ -25,7 +25,7 @@ CLIP_LIFETIME = 300
 # Waiting longer than this between two requests could let a finished clip expire.
 MAX_PAUSE = 60
 # How long to keep asking for a job to be cancelled. Until the gateway confirms it, the job may still be billed.
-CANCEL_WAIT = 30
+CANCEL_WAIT = 60
 
 FINAL_STATUSES = ("completed", "failed", "cancelled", "expired")
 
@@ -90,9 +90,9 @@ class Client:
             job = self._wait_until_finished(job)
         except Cancelled:
             job = self._cancel(job_id)
-            if job["status"] != "completed":
+            if not _was_billed(job):
                 raise
-            log.warning("[TrueOpen] Job %s had already finished and was billed, so the video is kept", job_id)
+            log.warning("[TrueOpen] Job %s had already finished and was billed, so it is not cancelled", job_id)
         _check_outcome(job_id, job)
         path = self._download(job_id, job.get("byte_length"), output_dir)
         log.info("[TrueOpen] Job %s saved to %s", job_id, path)
@@ -133,7 +133,8 @@ class Client:
 
     def _wait_until_finished(self, job):
         job_id = job["id"]
-        server_limit = (job.get("expires_at") or 0) - (job.get("created_at") or 0) + 60
+        created, expires = job.get("created_at"), job.get("expires_at")
+        server_limit = expires - created + 60 if created and expires else 0
         give_up_at = time.monotonic() + max(MIN_JOB_WAIT, server_limit)
         delay = POLL_INTERVAL
         while job.get("status") not in FINAL_STATUSES:
@@ -144,7 +145,7 @@ class Client:
             self._sleep(delay)
             delay = POLL_INTERVAL
             try:
-                job = self._json("GET", f"/v1/videos/{job_id}", timeout=(5, 10))
+                job = self._json("GET", f"/v1/videos/{job_id}", timeout=(5, 7))
             except (ApiError, ConnectionFailed) as e:
                 if e.status == 404:
                     raise _vanished(job_id) from None
@@ -156,10 +157,11 @@ class Client:
     def _download(self, job_id, byte_length, output_dir):
         path = output_dir / f"{job_id}.mp4"
         self._show_status("Downloading video")
-        saved = False
+        incomplete = False
         try:
-            # Opened before the request, because the gateway deletes the clip as it answers.
-            with open(path, "wb") as f:
+            # Opened before the request, because the gateway deletes the clip as it answers. "x" never touches an existing file.
+            with open(path, "xb") as f:
+                incomplete = True
                 with self._open_clip(job_id) as response:
                     for chunk in response.iter_content(1 << 16):
                         f.write(chunk)
@@ -167,14 +169,14 @@ class Client:
             # Needed with urllib3 1.x, which does not report a body that ends early.
             if isinstance(byte_length, int) and byte_length != size:
                 raise clip_lost(job_id, f"The finished video arrived incomplete ({size} of {byte_length} bytes).")
-            saved = True
+            incomplete = False
             return path
         except requests.RequestException:
             raise clip_lost(job_id, "The connection was lost while downloading the finished video.") from None
         except OSError as e:
             raise clip_lost(job_id, f"The finished video could not be saved to {path} ({e.strerror}).") from None
         finally:
-            if not saved:
+            if incomplete:
                 try:
                     path.unlink(missing_ok=True)
                 except OSError:
@@ -187,8 +189,10 @@ class Client:
             try:
                 return self._request("GET", f"/v1/videos/{job_id}/content", timeout=(10, 60), stream=True)
             except (ApiError, ConnectionFailed) as e:
-                if e.status in (404, 410):
+                if e.status == 410:
                     raise clip_lost(job_id, "The finished video has expired: TrueOpen keeps it for about 3 minutes and allows one download.") from None
+                if e.status == 404:
+                    raise clip_lost(job_id, "The finished video is no longer on the server, most likely because the server restarted.") from None
                 delay = _retry_delay(e)
                 if delay is None or time.monotonic() + delay > give_up_at:
                     raise clip_lost(job_id, f"The finished video could not be downloaded ({e.reason}).") from None
@@ -201,17 +205,18 @@ class Client:
         while True:
             delay = POLL_INTERVAL
             try:
-                job = self._json("POST", f"/v1/videos/{job_id}/cancel", timeout=(10, 30))
+                job = self._json("POST", f"/v1/videos/{job_id}/cancel", timeout=(5, 10))
                 if job.get("status") in FINAL_STATUSES:
                     log.info("[TrueOpen] Job %s cancel requested, status: %s", job_id, job["status"])
                     return job
+                reason = f"status: {job.get('status')}"
             except (ApiError, ConnectionFailed) as e:
                 if e.status == 404:
                     raise _vanished(job_id) from None
-                delay = _retry_delay(e)
+                delay, reason = _retry_delay(e), e.reason
             if delay is None or time.monotonic() + delay > give_up_at:
                 raise TrueOpenError(
-                    f"TrueOpen did not confirm that this video was stopped, so it may still finish and be billed. "
+                    f"TrueOpen did not confirm that this video was stopped ({reason}), so it may still finish and be billed. "
                     f"Check {USAGE_URL} before running the workflow again. Job ID {job_id}."
                 )
             time.sleep(delay)
@@ -264,12 +269,16 @@ class Client:
             time.sleep(min(left, 0.25))
 
 
+def _was_billed(job):
+    # `expired` with any other code, or none, means the finished video was paid for and then dropped.
+    return job["status"] == "completed" or (job["status"] == "expired" and job.get("error_code") not in ("expired", "hold_already_closed"))
+
+
 def _check_outcome(job_id, job):
     status, code = job["status"], job.get("error_code")
     if status == "completed":
         return
-    if status == "expired" and code not in ("expired", "hold_already_closed"):
-        # The video was finished and paid for, then dropped before it was downloaded.
+    if _was_billed(job):
         raise clip_lost(job_id, explain(code) if code else "The finished video expired before it was downloaded.")
     raise TrueOpenError(f"{explain(code or status)} This video was not billed. Job ID {job_id}.")
 
