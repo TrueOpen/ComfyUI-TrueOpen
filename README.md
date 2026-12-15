@@ -70,7 +70,7 @@ The video is saved to `ComfyUI/output/trueopen/` and shown on the node. You can 
 You pay per second of video, at the 480p or 720p price on <https://platform.trueopen.ai/pricing>. The ComfyUI log shows the estimated cost of each video.
 
 - Failed and cancelled videos are not billed. If you cancel after the video has finished, it is billed and the node still saves it.
-- Running the same workflow again without changes reuses the result and costs nothing, until ComfyUI restarts or clears its cache. The example workflow keeps the seed fixed for this reason. If `control_after_generate` is `randomize`, every run makes and bills a new video.
+- Running the same workflow again after it succeeded, without changes, reuses the video and costs nothing, until ComfyUI restarts or clears its cache. The seed stays fixed for this reason; change it to get another video. If you set `control_after_generate` to anything but `fixed`, every run makes and bills a new video.
 
 See every charge at <https://platform.trueopen.ai/usage>.
 
@@ -88,8 +88,9 @@ See every charge at <https://platform.trueopen.ai/usage>.
 | `model_not_found` | Check that your key may use the video models, then update this node. |
 | `rate_limit_exceeded` | You have too many requests or videos running. The node waits and tries again for up to 10 minutes. |
 | `capacity_exceeded` | TrueOpen is busy. The node waits and tries again for up to 10 minutes. If a queued video fails with this, run it again later. |
-| `service_unavailable`, `upstream_timeout`, HTTP 502, 503, 504 | A temporary problem at TrueOpen. Run it again in a few minutes. |
-| TrueOpen did not confirm the request | The connection broke while the video was being submitted. Check <https://platform.trueopen.ai/usage> before running again, so you do not pay twice. |
+| `service_unavailable`, `upstream_timeout`, `upstream_...`, `internal_error` | A problem at TrueOpen. Run it again in a few minutes. |
+| TrueOpen did not confirm the request, or did not confirm that the video was stopped | The connection broke, or a proxy answered with HTTP 502 or 504. Check <https://platform.trueopen.ai/usage> before running again, so you do not pay twice. |
+| TrueOpen no longer knows this video | The server restarted. Unfinished videos are refunded. Check <https://platform.trueopen.ai/usage>; if the video was billed, email support with the job ID. |
 | `video_content_gone`, or the video was billed but could not be downloaded | Email support with the job ID from the message. |
 
 Support: <support@trueopen.ai>

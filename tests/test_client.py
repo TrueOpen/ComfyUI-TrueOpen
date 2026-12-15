@@ -20,6 +20,8 @@ FIELDS = {"model": "wan-ai/wan2.2-i2v-a14b", "prompt": "a cat \u732b", "duration
 def fast(monkeypatch):
     monkeypatch.setattr(client_module, "POLL_INTERVAL", 0.01)
     monkeypatch.setattr(client_module, "DEFAULT_RETRY_AFTER", 0.01)
+    monkeypatch.setattr(client_module, "CANCEL_WAIT", 0.5)
+    monkeypatch.setattr(client_module, "CLIP_LIFETIME", 2)
 
 
 @pytest.fixture
@@ -119,13 +121,40 @@ def test_409_while_downloading_is_not_an_error(gateway, run):
     assert run().exists()
 
 
-def test_deadline_cancels_the_job(gateway, run, monkeypatch):
+def test_missing_timestamps_do_not_abandon_a_submitted_job(gateway, run):
+    script(gateway, [job("completed")], submit=[job("queued", created_at=None, expires_at=None)])
+    assert run().exists()
+
+
+def test_every_request_uses_the_id_from_the_submission(gateway, run, tmp_path):
+    script(gateway, [job("completed", id="../../evil")])
+    assert run() == tmp_path / "out" / "vid_abc123.mp4"
+
+
+@pytest.fixture
+def overdue(gateway, monkeypatch):
     monkeypatch.setattr(client_module, "MIN_JOB_WAIT", 0)
     late = {"created_at": 1000, "expires_at": 940}
     script(gateway, [job("processing", **late)], submit=[job("queued", **late)])
-    with pytest.raises(TrueOpenError, match="did not finish in time"):
+
+
+def test_deadline_cancels_the_job(gateway, run, overdue):
+    with pytest.raises(TrueOpenError, match="did not finish in time.*not billed"):
         run()
     assert gateway.count("POST", CANCEL) == 1
+
+
+def test_deadline_without_a_confirmed_cancel_warns_about_billing(gateway, run, overdue):
+    gateway.on("POST", CANCEL, error(503, "service_unavailable"))
+    with pytest.raises(TrueOpenError) as e:
+        run()
+    assert "may still finish and be billed" in str(e.value) and "vid_abc123" in str(e.value)
+    assert "not billed" not in str(e.value)
+
+
+def test_deadline_reached_just_after_the_video_finished_keeps_it(gateway, run, overdue):
+    gateway.on("POST", CANCEL, job("completed"))
+    assert run().exists()
 
 
 # ---------- submit failures ----------
@@ -141,8 +170,9 @@ def test_deadline_cancels_the_job(gateway, run, monkeypatch):
         (400, "content_policy", ["content policy", "same request"]),
         (404, "model_not_found", ["model", "/v1/models?modality=video"]),
         (413, "request_too_large", ["too large"]),
+        (413, None, ["too large"]),  # refused by a proxy in front of the gateway
         (503, "service_unavailable", ["temporarily unavailable"]),
-        (500, "internal_error", ["internal_error", "server says no"]),
+        (500, "internal_error", ["server says no", "later", "support@trueopen.ai"]),
     ],
 )
 def test_submit_errors_are_explained_and_not_retried(gateway, run, status, code, expected):
@@ -151,7 +181,7 @@ def test_submit_errors_are_explained_and_not_retried(gateway, run, status, code,
         run()
     for words in expected:
         assert words.lower() in str(e.value).lower()
-    assert code in str(e.value) and "req_42" in str(e.value)
+    assert (code or "HTTP 413") in str(e.value) and "req_42" in str(e.value)
     assert KEY not in str(e.value)
     assert gateway.count("POST", JOBS) == 1
 
@@ -164,8 +194,8 @@ def test_content_policy_does_not_suggest_retrying(gateway, run):
 
 
 def test_invalid_parameter_names_the_parameter(gateway, run):
-    script(gateway, [], submit=[error(400, "invalid_parameter", "prompt must be a non-empty string.", param="prompt")])
-    with pytest.raises(TrueOpenError, match="prompt must be a non-empty string"):
+    script(gateway, [], submit=[error(400, "invalid_parameter", "must be a non-empty string.", param="prompt")])
+    with pytest.raises(TrueOpenError, match=r"must be a non-empty string.*invalid_parameter, prompt"):
         run()
 
 
@@ -184,6 +214,23 @@ def test_unreachable_server_says_nothing_was_billed(tmp_path):
     with pytest.raises(TrueOpenError) as e:
         c.generate(FIELDS, b"x", "image/png", tmp_path)
     assert "nothing was billed" in str(e.value).lower()
+
+
+def test_unreachable_proxy_says_nothing_was_billed(run, monkeypatch):
+    monkeypatch.setenv("no_proxy", "")
+    monkeypatch.setenv("http_proxy", "http://127.0.0.1:1")
+    with pytest.raises(TrueOpenError, match="Nothing was billed"):
+        run()
+
+
+def test_proxy_that_drops_the_connection_leaves_the_outcome_unknown(gateway, tmp_path, monkeypatch):
+    monkeypatch.setenv("no_proxy", "")
+    monkeypatch.setenv("http_proxy", gateway.url)
+    gateway.on("POST", "http://trueopen.invalid/v1/videos", "drop")
+    c = Client(KEY, lambda: False, lambda text: None, base_url="http://trueopen.invalid")
+    with pytest.raises(TrueOpenError, match="may or may not be running"):
+        c.generate(FIELDS, b"x", "image/png", tmp_path)
+    assert len(gateway.requests) == 1
 
 
 def test_redirects_are_not_followed(gateway, run):
@@ -205,7 +252,8 @@ def test_redirects_are_not_followed(gateway, run):
         (dict(status="failed", error_code="capacity_exceeded"), ["capacity", "not billed"]),
         (dict(status="failed", error_code="service_unavailable"), ["unavailable", "not billed"]),
         (dict(status="failed", error_code="upstream_timeout"), ["too long", "not billed"]),
-        (dict(status="failed", error_code="upstream_502"), ["upstream_502", "not billed"]),
+        (dict(status="failed", error_code="upstream_502"), ["upstream_502", "Run the workflow again", "not billed"]),
+        (dict(status="failed"), ["failed", "Run the workflow again", "not billed"]),
         (dict(status="cancelled", error_code="revoked"), ["key", "not billed"]),
         (dict(status="cancelled", error_code="cancelled"), ["cancelled", "not billed"]),
         (dict(status="expired", error_code="expired"), ["did not finish in time", "not billed"]),
@@ -221,11 +269,13 @@ def test_unfinished_jobs_are_not_billed(gateway, run, view, expected):
     assert gateway.count("GET", CONTENT) == 0
 
 
-def test_job_that_vanished_explains_the_refund(gateway, run):
+def test_job_that_vanished_covers_both_billing_outcomes(gateway, run):
+    # The restart may have hit before the video finished (refunded) or just after (billed)
     script(gateway, [job("processing"), error(404, "video_not_found")])
     with pytest.raises(TrueOpenError) as e:
         run()
-    assert "restarted" in str(e.value) and "refunded" in str(e.value) and "vid_abc123" in str(e.value)
+    for words in ["restarted", "refunded", "https://platform.trueopen.ai/usage", "if this video was billed", "support@trueopen.ai", "vid_abc123"]:
+        assert words in str(e.value)
 
 
 @pytest.mark.parametrize("polls, content", [
@@ -244,8 +294,10 @@ def test_lost_clip_says_it_was_billed_and_who_to_contact(gateway, run, polls, co
 
 def test_key_revoked_while_polling(gateway, run):
     script(gateway, [error(401, "invalid_api_key")])
-    with pytest.raises(TrueOpenError, match="API key"):
+    with pytest.raises(TrueOpenError) as e:
         run()
+    for words in ["API key", "already been submitted", "https://platform.trueopen.ai/usage", "vid_abc123"]:
+        assert words in str(e.value)
 
 
 # ---------- download ----------
@@ -256,8 +308,19 @@ def test_download_retries_until_the_server_answers(gateway, run):
     assert run().exists()
 
 
+@pytest.mark.parametrize("answer", [error(503, "service_unavailable"), error(401, "invalid_api_key"), "drop"])
+def test_download_that_never_starts_is_reported_as_billed(gateway, run, monkeypatch, answer):
+    monkeypatch.setattr(client_module, "CLIP_LIFETIME", 0)
+    script(gateway, [job("completed")], content=[answer])
+    with pytest.raises(TrueOpenError) as e:
+        run()
+    for words in ["was billed", "support@trueopen.ai", "vid_abc123"]:
+        assert words in str(e.value)
+    assert "Run the workflow again" not in str(e.value)  # that would buy a second video
+
+
 def test_truncated_download_is_reported_and_leaves_no_file(gateway, run, tmp_path):
-    script(gateway, [job("completed")], content=[clip(x_truncate="5")])
+    script(gateway, [job("completed", byte_length=len(clip()[2]))], content=[clip(x_truncate="5")])
     with pytest.raises(TrueOpenError) as e:
         run()
     assert "support@trueopen.ai" in str(e.value)
@@ -282,16 +345,28 @@ def test_unwritable_output_folder_fails_before_submitting(gateway, tmp_path):
     assert gateway.requests == []
 
 
-def test_read_only_output_folder_fails_before_submitting(gateway, run, tmp_path):
-    (tmp_path / "out").mkdir(mode=0o500)
+def test_read_only_output_folder_fails_before_submitting(gateway, run, monkeypatch):
+    def refuse(**kwargs):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(client_module.tempfile, "TemporaryFile", refuse)
     script(gateway, [job("completed")])
     with pytest.raises(TrueOpenError, match="nothing was billed"):
         run()
     assert gateway.requests == []
 
 
-def test_job_id_cannot_escape_the_output_folder(gateway, run):
-    script(gateway, [], submit=[job("queued", id="../../evil")])
+def test_clip_that_cannot_be_saved_is_reported_as_billed(gateway, run, tmp_path):
+    (tmp_path / "out" / "vid_abc123.mp4").mkdir(parents=True)  # makes opening the file fail
+    script(gateway, [job("completed")])
+    with pytest.raises(TrueOpenError, match="could not be saved.*was billed.*vid_abc123"):
+        run()
+    assert gateway.count("GET", CONTENT) == 0
+
+
+@pytest.mark.parametrize("bad_id", ["../../evil", None, ""])
+def test_unusable_job_id_is_refused(gateway, run, bad_id):
+    script(gateway, [], submit=[job("queued", id=bad_id)])
     with pytest.raises(TrueOpenError):
         run()
     assert len(gateway.requests) == 1
@@ -325,22 +400,34 @@ def test_cancel_while_waiting_for_a_slot_creates_nothing(gateway, run):
 
 
 def test_cancel_too_late_keeps_the_paid_clip(gateway, run, tmp_path, caplog):
-    script(gateway, [job("processing")])
+    # Returned like any other result, so ComfyUI caches it and stops before the next node by itself
+    script(gateway, [job("processing")], content=[error(409, "video_not_ready"), "drop", clip()])
     gateway.on("POST", CANCEL, job("completed"))
     caplog.set_level(logging.INFO)
-    with pytest.raises(Cancelled):
-        run(interrupted=lambda: gateway.count("GET", JOB) >= 1)
-    assert (tmp_path / "out" / "vid_abc123.mp4").exists()
+    assert run(interrupted=lambda: gateway.count("GET", JOB) >= 1) == tmp_path / "out" / "vid_abc123.mp4"
     assert "already finished" in caplog.text
 
 
-def test_cancel_is_retried_and_failure_is_logged(gateway, run, caplog):
+@pytest.mark.parametrize("first", [
+    error(429, "rate_limit_exceeded", retry_after="0"),
+    error(503, "service_unavailable"),
+    "drop",
+    job("processing"),  # the gateway could not close the hold yet
+])
+def test_cancel_is_repeated_until_confirmed(gateway, run, first):
     script(gateway, [job("processing")])
-    gateway.on("POST", CANCEL, error(503, "service_unavailable"))
+    gateway.on("POST", CANCEL, first, job("cancelled", error_code="cancelled"))
     with pytest.raises(Cancelled):
         run(interrupted=lambda: gateway.count("GET", JOB) >= 1)
-    assert gateway.count("POST", CANCEL) == 3
-    assert "may still finish and be billed" in caplog.text
+    assert gateway.count("POST", CANCEL) == 2
+
+
+@pytest.mark.parametrize("answer", [error(503, "service_unavailable"), error(401, "invalid_api_key"), job("processing")])
+def test_unconfirmed_cancel_is_shown_to_the_user(gateway, run, answer):
+    script(gateway, [job("processing")])
+    gateway.on("POST", CANCEL, answer)
+    with pytest.raises(TrueOpenError, match="may still finish and be billed.*vid_abc123"):
+        run(interrupted=lambda: gateway.count("GET", JOB) >= 1)
 
 
 # ---------- secrets ----------

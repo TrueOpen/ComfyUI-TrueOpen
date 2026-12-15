@@ -43,13 +43,11 @@ def explain(code, detail=""):
     """The message for a known code, or a generic one that keeps the server's own words."""
     known = MESSAGES.get(code)
     if known is None:
-        return f"TrueOpen could not complete the request: {detail or code or 'no details given'}."
+        reason = str(detail or code or "no details given").rstrip(".")
+        return f"Something went wrong at TrueOpen: {reason}. Run the workflow again later; if it keeps failing, contact {SUPPORT}."
     # These two are only actionable together with the server's explanation (which parameter, which rule).
     return f"{known} Server message: {detail}" if code in ("invalid_parameter", "content_policy") and detail else known
 
 
 def clip_lost(job_id, reason):
-    return TrueOpenError(
-        f"{reason} The video was billed. TrueOpen keeps a finished clip for about 3 minutes and allows one download, "
-        f"so it cannot be fetched again. Contact {SUPPORT} with job ID {job_id}."
-    )
+    return TrueOpenError(f"{reason} The video was billed. Contact {SUPPORT} with job ID {job_id}.")

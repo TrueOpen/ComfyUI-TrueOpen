@@ -80,16 +80,30 @@ def node(gateway, monkeypatch, tmp_path):
     gateway.on("GET", "/v1/videos/vid_abc123", job("completed"))
     gateway.on("GET", "/v1/videos/vid_abc123/content", clip())
     gateway.on("POST", "/v1/videos/vid_abc123/cancel", job("cancelled"))
-    return lambda resolution="480p": nodes.TrueOpenImageToVideo().generate(picture(64, 48), "a cat", "", resolution, 5, 1)
+    return lambda resolution="480p", seconds=5: nodes.TrueOpenImageToVideo().generate(picture(64, 48), "a cat", "", resolution, seconds, 1)
 
 
-@pytest.mark.parametrize("resolution, model", [("480p", b"wan-ai/wan2.2-i2v-a14b\r\n"), ("720p", b"wan-ai/wan2.2-i2v-a14b-720p\r\n")])
-def test_node_saves_the_video_and_returns_it(node, gateway, tmp_path, resolution, model):
-    result = node(resolution)
+@pytest.mark.parametrize("seconds", [1, 2, 3, 4, 5])
+@pytest.mark.parametrize("resolution, model", [("480p", b"wan-ai/wan2.2-i2v-a14b"), ("720p", b"wan-ai/wan2.2-i2v-a14b-720p")])
+def test_one_job_with_the_chosen_tier_and_length(node, gateway, resolution, model, seconds):
+    node(resolution, seconds)
+    assert gateway.count("POST", "/v1/videos") == 1
+    body = gateway.requests[0][3]
+    assert b'name="model"\r\n\r\n%s\r\n' % model in body
+    assert b'name="duration_seconds"\r\n\r\n%d\r\n' % seconds in body
+
+
+def test_node_saves_the_video_and_returns_it(node, tmp_path):
+    result = node()
     assert (tmp_path / "trueopen" / "vid_abc123.mp4").read_bytes() == clip()[2]
     assert result["ui"]["images"] == [{"filename": "vid_abc123.mp4", "subfolder": "trueopen", "type": "output"}]
     assert result["result"][0].get_stream_source() == str(tmp_path / "trueopen" / "vid_abc123.mp4")
-    assert model in gateway.requests[0][3]
+
+
+def test_new_nodes_keep_the_seed_fixed():
+    # ComfyUI's own default, randomize, would bill a new video on every run
+    seed = nodes.TrueOpenImageToVideo.INPUT_TYPES()["required"]["seed"]
+    assert seed[1]["control_after_generate"] == "fixed"
 
 
 def test_cancel_stops_the_workflow(node, gateway):

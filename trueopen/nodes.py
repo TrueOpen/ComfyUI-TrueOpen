@@ -36,7 +36,7 @@ class TrueOpenImageToVideo:
                 "negative_prompt": ("STRING", {"multiline": True, "default": "", "tooltip": "What to avoid. Optional."}),
                 "resolution": (list(MODELS), {"tooltip": "480p and 720p have different prices per second. A portrait image gives a portrait video."}),
                 "duration_seconds": ("INT", {"default": 5, "min": 1, "max": 5, "tooltip": "Billed per second of video."}),
-                "seed": ("INT", {"default": 0, "min": 0, "max": MAX_SEED, "control_after_generate": True, "tooltip": "Every new seed creates and bills a new video."}),
+                "seed": ("INT", {"default": 0, "min": 0, "max": MAX_SEED, "control_after_generate": "fixed", "tooltip": "Every new seed creates and bills a new video."}),
             },
             "hidden": {"node_id": "UNIQUE_ID"},
         }
