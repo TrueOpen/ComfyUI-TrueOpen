@@ -53,7 +53,7 @@ def test_example_image_workflow_matches_the_node():
 def test_image_sizes_are_accepted_by_the_gateway():
     for size in nodes.IMAGE_SIZES:
         width, height = map(int, size.split("x"))
-        assert width % 64 == height % 64 == 0 and 256 <= min(width, height) and max(width, height) <= 1536
+        assert width % 64 == height % 64 == 0 and 256 <= min(width, height) and max(width, height) <= 1024
 
 
 def test_image_is_sent_as_png():
