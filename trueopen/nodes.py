@@ -20,8 +20,8 @@ MODELS = {
     "480p": "wan-ai/wan2.2-i2v-a14b",
     "720p": "wan-ai/wan2.2-i2v-a14b-720p",
 }
-# The sizes SDXL models such as Illustrious were trained on.
-IMAGE_SIZES = ["1024x1024", "896x1152", "832x1216", "768x1344", "1152x896", "1216x832", "1344x768"]
+# TrueOpen accepts up to 1024 px per side, in steps of 64.
+IMAGE_SIZES = ["1024x1024", "832x1024", "768x1024", "576x1024", "1024x832", "1024x768", "1024x576"]
 MAX_IMAGE_EDGE = 2048
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 # The API reads the seed as a JavaScript number.
