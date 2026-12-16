@@ -89,9 +89,13 @@ The node gives its image to the next node. Connect **Save Image**, as the exampl
 
 You pay per second of video, at the 480p or 720p price, and per image. The prices are on <https://platform.trueopen.ai/pricing>. The ComfyUI log shows the estimated cost of each video and the price of each image.
 
-- Failed and cancelled videos and images are not billed. If you cancel after a video has finished, it is billed and the node still saves it. If you cancel while a finished image is being downloaded, it is billed too; run the workflow again right away, without changes, to save it. Also billed is a finished image that is lost because the connection breaks during its download.
+- Failed videos and images are not billed.
+- A cancelled video is not billed, unless it had already finished. Then it is billed, and the node saves it if it is still available.
+- A cancelled image is not billed if TrueOpen notices the cancel before the image is finished. An image is often finished within a few seconds, so it may be billed even though you cancelled it. If its download had not started yet, it is lost, and running the workflow again makes and bills a new one.
+- If you cancel while the finished image is being downloaded, it is always billed, but you can still save it. The ComfyUI log then tells you to run the workflow again right away, without changes. This does not work with `--cache-none`.
+- A finished image that is lost because the connection breaks during its download is billed.
 - Running the same workflow again right after it succeeded, without changes, reuses the result and costs nothing. ComfyUI usually forgets the result when you run a different workflow in between, and always when you restart it or use `--cache-none`; the next run then makes and bills a new one. To work on a finished video or image, load its file from the output folder.
-- The seed stays fixed, so that running the same workflow twice in a row does not bill twice. Change it to get another result. If you set `control_after_generate` to anything but `fixed`, every run makes and bills a new one.
+- The seed stays fixed, so that running the same workflow again right after it succeeded does not bill twice. Change it to get another result. If you set `control_after_generate` to anything but `fixed`, every run makes and bills a new one.
 
 See every charge at <https://platform.trueopen.ai/usage>.
 
