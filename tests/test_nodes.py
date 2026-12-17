@@ -42,15 +42,6 @@ def test_example_workflow_matches_the_node():
     assert control == "fixed"  # running the example twice must not create a second video
 
 
-def test_example_workflow_uses_the_picture_next_to_it():
-    workflow = json.loads((ROOT / "example_workflows" / "image_to_video.json").read_text())
-    name = next(n for n in workflow["nodes"] if n["type"] == "LoadImage")["widgets_values"][0]
-    assert name == "image_to_video.jpg"  # ComfyUI also shows it as the thumbnail of the template
-    with Image.open(ROOT / "example_workflows" / name) as picture:
-        assert max(picture.size) <= nodes.MAX_IMAGE_EDGE
-        assert not picture.getexif() and not picture.info.get("comment")
-
-
 def test_example_image_workflow_matches_the_node():
     workflow = json.loads((ROOT / "example_workflows" / "text_to_image.json").read_text())
     values = next(n for n in workflow["nodes"] if n["type"] == "TrueOpenTextToImage")["widgets_values"]

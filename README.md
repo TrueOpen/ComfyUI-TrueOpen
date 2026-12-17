@@ -54,7 +54,7 @@ The nodes have no field for the key on purpose: ComfyUI saves every field into t
 ## Make a video
 
 1. Open `example_workflows/image_to_video.json` (drag it into ComfyUI, or find it under **Templates > ComfyUI-TrueOpen**).
-2. In **Load Image**, upload your picture and write a prompt for it. To try the example as it is, upload `example_workflows/image_to_video.jpg` from this folder. ComfyUI marks **Load Image** in red until it has a picture.
+2. Upload your picture in **Load Image**, which is marked in red until then, and write a prompt in **TrueOpen Image to Video**. To try the example as it is, upload `example_workflows/image_to_video.jpg` from this folder.
 3. Click **Run**. A 5-second video usually takes about a minute, longer when there is a queue.
 
 The video is saved to `ComfyUI/output/trueopen/` and shown on the node. You can also connect the `VIDEO` output to other nodes.
@@ -111,7 +111,7 @@ See every charge at <https://platform.trueopen.ai/usage>.
 | `content_policy` | Change the prompt or image. The same request will be refused again. |
 | `invalid_parameter` | Correct the input named in the message. |
 | `model_not_found`, or the model is not available to your API key | Check that your key may use the video or image model, and that the model is online. If the model was renamed, update this node. |
-| TrueOpen lists no image model for your API key | Check that your key may use the image model. If <https://llm.trueopen.ai/v1/models?modality=image> is empty too, image generation is not available at the moment. |
+| TrueOpen lists no image model for your API key | Check that your key may use the image model. If <https://llm.trueopen.ai/v1/models?modality=image> is empty in your browser too, image generation is not available at the moment. |
 | `rate_limit_exceeded` | You have too many requests, videos or images running. The node waits and tries again for up to 10 minutes. |
 | `capacity_exceeded` | TrueOpen is busy. The node waits and tries again for up to 10 minutes. If a queued video fails with this, run it again later. |
 | `trial_video_limit_exceeded` | A limit of free trial accounts. The node waits and tries again for up to 10 minutes, or stops at once if the limit lasts longer, such as the daily one. Top up at <https://platform.trueopen.ai/billing> to lift the limit. |
