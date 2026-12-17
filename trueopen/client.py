@@ -121,7 +121,7 @@ class Client:
                 # Without an error code the answer came from something in between, such as a proxy.
                 if e.code is None and e.status >= 500:
                     raise TrueOpenError(_unknown_outcome(f"HTTP {e.status}")) from None
-                raise
+                raise TrueOpenError(f"{e} Nothing was billed.") from None
             except ConnectionFailed as e:
                 raise TrueOpenError(_unknown_outcome("the connection was lost") if e.sent else f"{e} Nothing was billed.") from None
             # The ID becomes part of a URL and a file name.

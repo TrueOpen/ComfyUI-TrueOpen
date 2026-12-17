@@ -119,10 +119,10 @@ def test_429_gives_up_with_its_own_message(gateway, run, monkeypatch, code, word
 
 
 def test_daily_trial_limit_is_explained_at_once(gateway, run):
-    script(gateway, [], submit=[error(429, "trial_video_limit_exceeded", "Free trial accounts can create up to 3 videos per day (UTC).", retry_after="40000")])
+    script(gateway, [], submit=[error(429, "trial_video_limit_exceeded", "Free trial accounts can create up to 3 videos per day (UTC). Try again after 00:00 UTC.", retry_after="40000")])
     with pytest.raises(TrueOpenError) as e:
         run()
-    for words in ["up to 3 videos per day", "https://platform.trueopen.ai/billing", "Nothing was billed"]:
+    for words in ["after 00:00 UTC", "https://platform.trueopen.ai/billing", "Nothing was billed"]:
         assert words in str(e.value)
     assert gateway.count("POST", JOBS) == 1
 
@@ -211,6 +211,7 @@ def test_submit_errors_are_explained_and_not_retried(gateway, run, status, code,
     for words in expected:
         assert words.lower() in str(e.value).lower()
     assert (code or "HTTP 413") in str(e.value) and "req_42" in str(e.value)
+    assert "Nothing was billed" in str(e.value)
     assert KEY not in str(e.value)
     assert gateway.count("POST", JOBS) == 1
 

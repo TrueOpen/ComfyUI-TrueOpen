@@ -115,7 +115,7 @@ See every charge at <https://platform.trueopen.ai/usage>.
 | `model_not_found`, or the model is not available to your API key | For a video, check that your key may use the video model, and that the model is online, then update this node. For an image, the model is not open yet; see [Make an image](#make-an-image). |
 | `rate_limit_exceeded` | You have too many requests, videos or images running. The node waits and tries again for up to 10 minutes. |
 | `capacity_exceeded` | TrueOpen is busy. The node waits and tries again for up to 10 minutes. If a queued video fails with this, run it again later. |
-| `trial_video_limit_exceeded` | A limit of free trial accounts. The node waits and tries again for up to 10 minutes. If the limit lasts longer, the message says when to try again. Or top up at <https://platform.trueopen.ai/billing> to lift the limit. |
+| `trial_video_limit_exceeded` | A limit of free trial accounts. The node waits and tries again for up to 10 minutes, or stops at once if the limit lasts longer, such as the daily one. Top up at <https://platform.trueopen.ai/billing> to lift the limit. |
 | `service_unavailable`, `upstream_timeout`, `request_timeout`, `upstream_...`, `internal_error` | A problem at TrueOpen. Run it again in a few minutes. |
 | TrueOpen did not confirm the request, or did not confirm that the video was stopped | The connection broke, or a proxy answered with HTTP 502 or 504. Check <https://platform.trueopen.ai/usage> before running again, so you do not pay twice. If an image was billed but did not arrive, email support. |
 | The finished image did not arrive complete | The connection broke during the download. Email support with the request ID from the message. |
