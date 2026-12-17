@@ -121,7 +121,7 @@ def test_429_gives_up_with_its_own_message(gateway, run, monkeypatch, code, word
 def test_daily_trial_limit_is_explained_at_once(gateway, run):
     script(gateway, [], submit=[error(429, "trial_video_limit_exceeded", "Free trial accounts can create up to 3 videos per day (UTC). Try again after 00:00 UTC.", retry_after="40000")])
     with pytest.raises(TrueOpenError) as e:
-        run()
+        run(interrupted=lambda: gateway.count("POST", JOBS) > 0)  # fails at once, instead of waiting, if the node does not stop
     for words in ["after 00:00 UTC", "https://platform.trueopen.ai/billing", "Nothing was billed"]:
         assert words in str(e.value)
     assert gateway.count("POST", JOBS) == 1
@@ -216,6 +216,12 @@ def test_submit_errors_are_explained_and_not_retried(gateway, run, status, code,
     assert gateway.count("POST", JOBS) == 1
 
 
+def test_the_server_says_why_an_image_is_too_large(gateway, run):
+    script(gateway, [], submit=[error(413, "request_too_large", "Image has too many pixels.")])
+    with pytest.raises(TrueOpenError, match="too large.*Image has too many pixels"):
+        run()
+
+
 def test_content_policy_does_not_suggest_retrying(gateway, run):
     script(gateway, [], submit=[error(400, "content_policy")])
     with pytest.raises(TrueOpenError) as e:
@@ -283,7 +289,7 @@ def test_redirects_are_not_followed(gateway, run):
         (dict(status="failed", error_code="upstream_timeout"), ["too long", "not billed"]),
         (dict(status="failed", error_code="upstream_502"), ["upstream_502", "Run the workflow again", "not billed"]),
         # The gateway makes room for the finished video before it charges, and refunds the job if there is none.
-        (dict(status="failed", error_code="buffer_full"), ["buffer_full", "Run the workflow again", "not billed"]),
+        (dict(status="failed", error_code="buffer_full"), ["no room", "Run the workflow again", "not billed"]),
         (dict(status="failed", error_code="item_too_large"), ["item_too_large", "Run the workflow again", "not billed"]),
         (dict(status="failed"), ["failed", "Run the workflow again", "not billed"]),
         (dict(status="cancelled", error_code="revoked"), ["key", "not billed"]),

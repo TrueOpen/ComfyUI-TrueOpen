@@ -21,7 +21,7 @@ from PIL import Image
 
 from . import client
 from .client import Cancelled, Client, ConnectionFailed, log
-from .errors import SUPPORT, USAGE_URL, TrueOpenError, explain
+from .errors import NO_IMAGE_MODEL, SUPPORT, USAGE_URL, TrueOpenError, explain
 
 # The gateway stops an image after 90 s; the rest is time in the queue.
 ANSWER_TIMEOUT = 180
@@ -69,9 +69,12 @@ class ImageClient(Client):
         if status != 200:
             raise self._api_error(status, headers, body)
         try:
-            model = next((m for m in json.loads(body)["data"] or [] if "illustrious" in m["id"].lower()), None)
+            models = json.loads(body)["data"] or []
+            model = next((m for m in models if "illustrious" in m["id"].lower()), None)
         except (ValueError, TypeError, KeyError, AttributeError):
             raise ConnectionFailed("unreadable answer", sent=True) from None
+        if not models:
+            raise TrueOpenError(NO_IMAGE_MODEL)
         if model is None:
             raise TrueOpenError(explain("model_not_found", item=self.item))
         log.info("[TrueOpen] Creating an image with %s", self._hide_key(f"{model['id']}, price ${model.get('unit_price_usd')}"))
