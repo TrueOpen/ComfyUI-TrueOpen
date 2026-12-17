@@ -6,6 +6,12 @@ USAGE_URL = "https://platform.trueopen.ai/usage"
 MODELS_URL = "https://llm.trueopen.ai/v1/models?modality={item}"
 SUPPORT = "support@trueopen.ai"
 
+# The list is also empty when the key may only use video models.
+NO_IMAGE_MODEL = (
+    f"TrueOpen lists no image model for your API key. If {MODELS_URL.format(item='image')} is empty too, image generation is "
+    f"not open yet. Otherwise, check which models the key may use at {KEYS_URL}."
+)
+
 
 class TrueOpenError(Exception):
     """Shown to the user as is. Never contains the API key."""
@@ -27,10 +33,12 @@ MESSAGES = {
         "This {item} model is not available to your API key. Check which models the key may use at "
         f"{KEYS_URL} and which models are online at {MODELS_URL}, then update this node if the model was renamed."
     ),
-    "request_too_large": "The input image is too large to upload. Use an image of at most 10 MB and 2048 px on the long side.",
+    "request_too_large": "The input image is too large to upload. Use a smaller one. TrueOpen accepts at most 10 MB and 2048 px on the long side.",
     "rate_limit_exceeded": "You reached the TrueOpen rate limit for this key or account (requests per minute, or {item}s running at the same time). Wait for your other {item}s to finish, then run the workflow again.",
     "capacity_exceeded": "TrueOpen is at capacity right now; this is not a limit on your account. Run the workflow again in a few minutes.",
+    "trial_video_limit_exceeded": f"This is a limit of free trial accounts. Wait, or top up at {BILLING_URL} to lift it, then run the workflow again.",
     "service_unavailable": "TrueOpen {item} generation is temporarily unavailable. Run the workflow again in a few minutes.",
+    "buffer_full": "TrueOpen had no room to keep the finished {item}. Run the workflow again in a few minutes.",
     "gateway_shutdown": "The TrueOpen server restarted and stopped this {item}. Run the workflow again.",
     "upstream_timeout": "The {item} took too long to render and was stopped. Run the workflow again.",
     "expired": "The {item} did not finish in time and was stopped. Run the workflow again in a few minutes.",
@@ -48,8 +56,9 @@ def explain(code, detail="", item="video"):
         reason = str(detail or code or "no details given").rstrip(".")
         return f"Something went wrong at TrueOpen: {reason}. Run the workflow again later; if it keeps failing, contact {SUPPORT}."
     known = known.format(item=item)
-    # These two are only actionable together with the server's explanation (which parameter, which rule).
-    return f"{known} Server message: {detail}" if code in ("invalid_parameter", "content_policy") and detail else known
+    # These are only actionable together with the server's explanation (which parameter, which rule, which limit).
+    needs_detail = ("invalid_parameter", "content_policy", "request_too_large", "trial_video_limit_exceeded")
+    return f"{known} Server message: {detail}" if code in needs_detail and detail else known
 
 
 def clip_lost(job_id, reason):

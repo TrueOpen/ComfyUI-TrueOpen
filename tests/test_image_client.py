@@ -19,7 +19,7 @@ from trueopen.image_client import ImageClient
 
 MODELS = "/v1/models?modality=image"
 IMAGES = "/v1/images/generations"
-FIELDS = {"prompt": "a café", "negative_prompt": "", "size": "832x1216", "seed": 7}
+FIELDS = {"prompt": "a café", "negative_prompt": "", "size": "832x1024", "seed": 7}
 
 
 @pytest.fixture(autouse=True)
@@ -92,9 +92,16 @@ def test_other_image_models_are_not_used(gateway, run):
     assert json.loads(gateway.requests[1][3])["model"] == "illustrious/xl"
 
 
-@pytest.mark.parametrize("ids", [[], ["flux/flux-dev"]])
-def test_no_image_model_online(gateway, run, ids):
-    gateway.on("GET", MODELS, image_models(*ids))
+@pytest.mark.parametrize("listing", [image_models(), (200, {"content-type": "application/json"}, b'{"data": null}')])
+def test_an_empty_listing_says_that_images_may_not_be_open_yet(gateway, run, listing):
+    gateway.on("GET", MODELS, listing)
+    with pytest.raises(TrueOpenError, match="lists no image model.*If .*modality=image is empty too, .*not open yet. Otherwise, check .*platform.trueopen.ai/keys.*Nothing was billed"):
+        run(image_answer())
+    assert gateway.count("POST", IMAGES) == 0
+
+
+def test_only_other_image_models_online(gateway, run):
+    gateway.on("GET", MODELS, image_models("flux/flux-dev"))
     with pytest.raises(TrueOpenError, match="image model is not available.*modality=image"):
         run(image_answer())
     assert gateway.count("POST", IMAGES) == 0
@@ -104,12 +111,6 @@ def test_no_image_model_online(gateway, run, ids):
 def test_an_unreadable_listing_is_explained(gateway, run, listing):
     gateway.on("GET", MODELS, (200, {"content-type": "application/json"}, listing))
     with pytest.raises(TrueOpenError, match="unreadable answer.*Nothing was billed"):
-        run(image_answer())
-
-
-def test_a_listing_without_data_is_explained(gateway, run):
-    gateway.on("GET", MODELS, (200, {"content-type": "application/json"}, b'{"data": null}'))
-    with pytest.raises(TrueOpenError, match="image model is not available"):
         run(image_answer())
 
 
