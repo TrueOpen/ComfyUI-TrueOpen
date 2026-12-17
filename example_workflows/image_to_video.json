@@ -16,7 +16,7 @@
         {"name": "MASK", "type": "MASK", "links": null}
       ],
       "properties": {"Node name for S&R": "LoadImage"},
-      "widgets_values": ["example.png", "image"]
+      "widgets_values": ["image_to_video.jpg", "image"]
     },
     {
       "id": 2,
@@ -30,7 +30,7 @@
       "outputs": [{"name": "VIDEO", "type": "VIDEO", "links": null}],
       "properties": {"Node name for S&R": "TrueOpenImageToVideo"},
       "widgets_values": [
-        "The character smiles and waves while the clouds drift slowly across the sky.",
+        "Waves roll against the cliff and the clouds drift slowly across the sky.",
         "blurry, distorted, low quality",
         "480p",
         5,

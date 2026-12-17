@@ -8,8 +8,8 @@ SUPPORT = "support@trueopen.ai"
 
 # The list is also empty when the key may only use video models.
 NO_IMAGE_MODEL = (
-    f"TrueOpen lists no image model for your API key. If {MODELS_URL.format(item='image')} is empty too, image generation is "
-    f"not open yet. Otherwise, check which models the key may use at {KEYS_URL}."
+    f"TrueOpen lists no image model for your API key. Check which models the key may use at {KEYS_URL}. "
+    f"If {MODELS_URL.format(item='image')} is empty in a browser too, image generation is not available at the moment."
 )
 
 
