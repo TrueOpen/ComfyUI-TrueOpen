@@ -33,7 +33,7 @@ MESSAGES = {
         "This {item} model is not available to your API key. Check which models the key may use at "
         f"{KEYS_URL} and which models are online at {MODELS_URL}, then update this node if the model was renamed."
     ),
-    "request_too_large": "The input image is too large to upload. Use an image of at most 10 MB and 2048 px on the long side.",
+    "request_too_large": "The input image is too large to upload. Use a smaller one. TrueOpen accepts at most 10 MB and 2048 px on the long side.",
     "rate_limit_exceeded": "You reached the TrueOpen rate limit for this key or account (requests per minute, or {item}s running at the same time). Wait for your other {item}s to finish, then run the workflow again.",
     "capacity_exceeded": "TrueOpen is at capacity right now; this is not a limit on your account. Run the workflow again in a few minutes.",
     "trial_video_limit_exceeded": f"This is a limit of free trial accounts. Wait, or top up at {BILLING_URL} to lift it, then run the workflow again.",

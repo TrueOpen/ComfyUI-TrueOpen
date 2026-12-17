@@ -112,8 +112,8 @@ See every charge at <https://platform.trueopen.ai/usage>.
 | `account_disabled` | Contact support. |
 | `content_policy` | Change the prompt or image. The same request will be refused again. |
 | `invalid_parameter` | Correct the input named in the message. |
-| `model_not_found`, or the model is not available to your API key | Check that your key may use the video or image model, and that the model is online, then update this node. |
-| TrueOpen lists no image model for your API key | The image model is not open yet; see [Make an image](#make-an-image). Once it is open, check that your key may use it. |
+| `model_not_found`, or the model is not available to your API key | Check that your key may use the video or image model, and that the model is online. If the model was renamed, update this node. |
+| TrueOpen lists no image model for your API key | If <https://llm.trueopen.ai/v1/models?modality=image> is empty too, image generation is not open yet. Otherwise, check that your key may use the image model. |
 | `rate_limit_exceeded` | You have too many requests, videos or images running. The node waits and tries again for up to 10 minutes. |
 | `capacity_exceeded` | TrueOpen is busy. The node waits and tries again for up to 10 minutes. If a queued video fails with this, run it again later. |
 | `trial_video_limit_exceeded` | A limit of free trial accounts. The node waits and tries again for up to 10 minutes, or stops at once if the limit lasts longer, such as the daily one. Top up at <https://platform.trueopen.ai/billing> to lift the limit. |

@@ -95,7 +95,7 @@ def test_other_image_models_are_not_used(gateway, run):
 @pytest.mark.parametrize("listing", [image_models(), (200, {"content-type": "application/json"}, b'{"data": null}')])
 def test_an_empty_listing_says_that_images_may_not_be_open_yet(gateway, run, listing):
     gateway.on("GET", MODELS, listing)
-    with pytest.raises(TrueOpenError, match="lists no image model.*modality=image.*not open yet.*platform.trueopen.ai/keys.*Nothing was billed"):
+    with pytest.raises(TrueOpenError, match="lists no image model.*If .*modality=image is empty too, .*not open yet. Otherwise, check .*platform.trueopen.ai/keys.*Nothing was billed"):
         run(image_answer())
     assert gateway.count("POST", IMAGES) == 0
 

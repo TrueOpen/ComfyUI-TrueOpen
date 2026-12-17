@@ -218,7 +218,7 @@ def test_submit_errors_are_explained_and_not_retried(gateway, run, status, code,
 
 def test_the_server_says_why_an_image_is_too_large(gateway, run):
     script(gateway, [], submit=[error(413, "request_too_large", "Image has too many pixels.")])
-    with pytest.raises(TrueOpenError, match="too large.*Image has too many pixels"):
+    with pytest.raises(TrueOpenError, match="too large.*Use a smaller one.*Image has too many pixels.*Nothing was billed"):
         run()
 
 
