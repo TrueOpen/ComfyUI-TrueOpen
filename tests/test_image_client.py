@@ -19,7 +19,7 @@ from trueopen.image_client import ImageClient
 
 MODELS = "/v1/models?modality=image"
 IMAGES = "/v1/images/generations"
-FIELDS = {"prompt": "a café", "negative_prompt": "", "size": "832x1216", "seed": 7}
+FIELDS = {"prompt": "a café", "negative_prompt": "", "size": "832x1024", "seed": 7}
 
 
 @pytest.fixture(autouse=True)

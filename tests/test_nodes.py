@@ -141,7 +141,7 @@ def image_node(gateway, monkeypatch):
     monkeypatch.setattr(client_module.Client.__init__, "__defaults__", (gateway.url,))
     gateway.on("GET", "/v1/models?modality=image", image_models("illustrious/xl"))
     gateway.on("POST", "/v1/images/generations", image_answer())
-    return lambda: nodes.TrueOpenTextToImage().generate("a cat", "blurry", "832x1216", 7)
+    return lambda: nodes.TrueOpenTextToImage().generate("a cat", "blurry", "832x1024", 7)
 
 
 def test_image_node_returns_a_comfyui_image(image_node, gateway):
@@ -149,7 +149,7 @@ def test_image_node_returns_a_comfyui_image(image_node, gateway):
     assert (tuple(image.shape), image.dtype) == ((1, 48, 64, 3), torch.float32)
     assert image[0, 0, 0].tolist() == [1.0, 0.0, 0.0]
     assert json.loads(gateway.requests[1][3]) == {
-        "model": "illustrious/xl", "prompt": "a cat", "negative_prompt": "blurry", "size": "832x1216", "seed": 7
+        "model": "illustrious/xl", "prompt": "a cat", "negative_prompt": "blurry", "size": "832x1024", "seed": 7
     }
 
 

@@ -3,7 +3,7 @@
 ComfyUI nodes for the [TrueOpen](https://platform.trueopen.ai) API. Everything is rendered on TrueOpen's servers, so you do not need a GPU.
 
 - **TrueOpen Image to Video** turns an image into a video.
-- **TrueOpen Text to Image** draws an image from a prompt.
+- **TrueOpen Text to Image** draws an image from a prompt. *Not available yet: TrueOpen has not opened its image model.*
 
 The nodes are free; each video and image is billed to your TrueOpen balance.
 
@@ -72,6 +72,8 @@ The video is saved to `ComfyUI/output/trueopen/` and shown on the node. You can 
 
 ## Make an image
 
+> **Not available yet.** TrueOpen has not opened its image model. Until then, this node stops with the message that the image model is not available to your API key, and nothing is billed. The model is open once <https://llm.trueopen.ai/v1/models?modality=image> lists it.
+
 1. Open `example_workflows/text_to_image.json`.
 2. Write a prompt. The model is Illustrious XL, made for anime and illustration; tags separated by commas work best.
 3. Click **Run**. An image usually takes less than half a minute, longer when there is a queue.
@@ -110,9 +112,10 @@ See every charge at <https://platform.trueopen.ai/usage>.
 | `account_disabled` | Contact support. |
 | `content_policy` | Change the prompt or image. The same request will be refused again. |
 | `invalid_parameter` | Correct the input named in the message. |
-| `model_not_found`, or the model is not available to your API key | Check that your key may use the video or image model, and that the model is online, then update this node. |
+| `model_not_found`, or the model is not available to your API key | For a video, check that your key may use the video model, and that the model is online, then update this node. For an image, the model is not open yet; see [Make an image](#make-an-image). |
 | `rate_limit_exceeded` | You have too many requests, videos or images running. The node waits and tries again for up to 10 minutes. |
 | `capacity_exceeded` | TrueOpen is busy. The node waits and tries again for up to 10 minutes. If a queued video fails with this, run it again later. |
+| `trial_video_limit_exceeded` | A limit of free trial accounts. The node waits and tries again for up to 10 minutes. If the limit lasts longer, the message says when to try again. Or top up at <https://platform.trueopen.ai/billing> to lift the limit. |
 | `service_unavailable`, `upstream_timeout`, `request_timeout`, `upstream_...`, `internal_error` | A problem at TrueOpen. Run it again in a few minutes. |
 | TrueOpen did not confirm the request, or did not confirm that the video was stopped | The connection broke, or a proxy answered with HTTP 502 or 504. Check <https://platform.trueopen.ai/usage> before running again, so you do not pay twice. If an image was billed but did not arrive, email support. |
 | The finished image did not arrive complete | The connection broke during the download. Email support with the request ID from the message. |

@@ -30,6 +30,7 @@ MESSAGES = {
     "request_too_large": "The input image is too large to upload. Use an image of at most 10 MB and 2048 px on the long side.",
     "rate_limit_exceeded": "You reached the TrueOpen rate limit for this key or account (requests per minute, or {item}s running at the same time). Wait for your other {item}s to finish, then run the workflow again.",
     "capacity_exceeded": "TrueOpen is at capacity right now; this is not a limit on your account. Run the workflow again in a few minutes.",
+    "trial_video_limit_exceeded": f"This is a limit of free trial accounts. Wait, or top up at {BILLING_URL} to lift it, then run the workflow again.",
     "service_unavailable": "TrueOpen {item} generation is temporarily unavailable. Run the workflow again in a few minutes.",
     "gateway_shutdown": "The TrueOpen server restarted and stopped this {item}. Run the workflow again.",
     "upstream_timeout": "The {item} took too long to render and was stopped. Run the workflow again.",
@@ -48,8 +49,8 @@ def explain(code, detail="", item="video"):
         reason = str(detail or code or "no details given").rstrip(".")
         return f"Something went wrong at TrueOpen: {reason}. Run the workflow again later; if it keeps failing, contact {SUPPORT}."
     known = known.format(item=item)
-    # These two are only actionable together with the server's explanation (which parameter, which rule).
-    return f"{known} Server message: {detail}" if code in ("invalid_parameter", "content_policy") and detail else known
+    # These are only actionable together with the server's explanation (which parameter, which rule, which limit).
+    return f"{known} Server message: {detail}" if code in ("invalid_parameter", "content_policy", "trial_video_limit_exceeded") and detail else known
 
 
 def clip_lost(job_id, reason):

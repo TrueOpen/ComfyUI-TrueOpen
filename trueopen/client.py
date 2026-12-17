@@ -134,7 +134,8 @@ class Client:
         delay = max(error.retry_after or DEFAULT_RETRY_AFTER, at_least)
         if time.monotonic() + delay > give_up_at:
             raise TrueOpenError(f"{error} Nothing was billed.") from None
-        reason = "TrueOpen is at capacity" if error.code == "capacity_exceeded" else "Rate limit reached"
+        reasons = {"capacity_exceeded": "TrueOpen is at capacity", "trial_video_limit_exceeded": "Free trial limit reached"}
+        reason = reasons.get(error.code, "Rate limit reached")
         self._show_status(f"{reason}, trying again in {delay:g} s")
         log.info("[TrueOpen] %s, trying again in %g s", reason, delay)
         self._sleep(delay)
@@ -288,6 +289,7 @@ class Client:
 
 def _was_billed(job):
     # `expired` with any other code, or none, means the finished video was paid for and then dropped.
+    # `failed` is always refunded, also with `buffer_full`: the gateway makes room for the video before it charges.
     return job["status"] == "completed" or (job["status"] == "expired" and job.get("error_code") not in ("expired", "hold_already_closed"))
 
 
