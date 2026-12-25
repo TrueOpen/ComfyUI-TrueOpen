@@ -11,6 +11,16 @@ Tested with ComfyUI v0.49.0. The nodes use only libraries that ship with ComfyUI
 
 ## Install
 
+**With ComfyUI-Manager**
+
+Open the Manager, search for `TrueOpen`, and install **TrueOpen**.
+
+**With comfy-cli**
+
+```bash
+comfy node install trueopen
+```
+
 **With git**
 
 ```bash
@@ -18,16 +28,7 @@ cd ComfyUI/custom_nodes
 git clone https://github.com/TrueOpen/ComfyUI-TrueOpen.git
 ```
 
-**With ComfyUI-Manager**
-
-ComfyUI-Manager 4 turns off installs from a Git URL by default, and offers them only in its legacy interface.
-
-1. Start ComfyUI once with `python main.py --enable-manager --enable-manager-legacy-ui`, then stop it. This creates `ComfyUI/user/__manager/config.ini`.
-2. In that file, set `allow_git_url_install = true`.
-3. Start ComfyUI again with the same two options.
-4. In the main menu, click **Manage Extensions**, then **Install via Git URL**, and enter `https://github.com/TrueOpen/ComfyUI-TrueOpen`.
-
-Restart ComfyUI after either method. The nodes are in the **TrueOpen** category.
+Restart ComfyUI after installing. The nodes are in the **TrueOpen** category.
 
 ## Set your API key
 
@@ -53,7 +54,7 @@ The nodes have no field for the key on purpose: ComfyUI saves every field into t
 
 ## Make a video
 
-1. Open `example_workflows/image_to_video.json` (drag it into ComfyUI, or find it under **Templates > ComfyUI-TrueOpen**).
+1. Open `example_workflows/image_to_video.json` (drag it into ComfyUI, or find it in **Templates**, under the name of this node's folder).
 2. Upload your picture in **Load Image**, which is marked in red until then, and write a prompt in **TrueOpen Image to Video**. To try the example as it is, upload `example_workflows/image_to_video.jpg` from this folder.
 3. Click **Run**. A 5-second video usually takes about a minute, longer when there is a queue.
 
