@@ -1,0 +1,17 @@
+[project]
+name = "trueopen" # The Registry ID. It cannot be changed after the first release.
+version = "1.0.0"
+description = "Image to video with Wan 2.2 (480p, 720p) and text to image with Illustrious XL 2.0 through the TrueOpen API. Runs in the cloud, no GPU needed. Needs a TrueOpen API key; each video and image is billed."
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+dependencies = [] # Only libraries that ship with ComfyUI
+classifiers = ["Operating System :: OS Independent"]
+
+[project.urls]
+Repository = "https://github.com/TrueOpen/ComfyUI-TrueOpen"
+Documentation = "https://github.com/TrueOpen/ComfyUI-TrueOpen#readme"
+"Bug Tracker" = "https://github.com/TrueOpen/ComfyUI-TrueOpen/issues"
+
+[tool.comfy]
+PublisherId = "trueopen"
+DisplayName = "TrueOpen"
