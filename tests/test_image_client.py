@@ -136,6 +136,7 @@ def test_a_failed_listing_is_explained_and_creates_nothing(gateway, run, answer,
     [
         (401, "invalid_api_key", ["API key", "https://platform.trueopen.ai/keys"]),
         (402, "insufficient_quota", ["too low for this image", "https://platform.trueopen.ai/billing"]),
+        (402, "credit_limit_exceeded", ["credit left", "this image", "settle your balance", "support@trueopen.ai"]),
         (402, "trial_credit_not_allowed", ["trial", "image model", "https://platform.trueopen.ai/billing"]),
         (403, "account_disabled", ["disabled", "support@trueopen.ai"]),
         (400, "content_policy", ["content policy", "same request", "server says no"]),

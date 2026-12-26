@@ -7,7 +7,7 @@ ComfyUI nodes for the [TrueOpen](https://platform.trueopen.ai) API. Everything i
 
 The nodes are free; each video and image is billed to your TrueOpen balance.
 
-Tested with ComfyUI v0.49.0. The nodes use only libraries that ship with ComfyUI.
+Needs ComfyUI v0.13.0 or newer; tested with v0.13.0 and v0.50.0. In older versions the seed of a new node changes after each run, so running it again bills a new result. The nodes use only libraries that ship with ComfyUI.
 
 ## Install
 
@@ -54,7 +54,7 @@ The nodes have no field for the key on purpose: ComfyUI saves every field into t
 
 ## Make a video
 
-1. Open `example_workflows/image_to_video.json` (drag it into ComfyUI, or find it in **Templates**, under the name of this node's folder).
+1. Open `example_workflows/image_to_video.json` (drag it into ComfyUI, or find it in **Templates** under **trueopen**, or under **ComfyUI-TrueOpen** if you installed with git).
 2. Upload your picture in **Load Image**, which is marked in red until then, and write a prompt in **TrueOpen Image to Video**. To try the example as it is, upload `example_workflows/image_to_video.jpg` from this folder.
 3. Click **Run**. A 5-second video usually takes about a minute, longer when there is a queue.
 
@@ -105,8 +105,10 @@ See every charge at <https://platform.trueopen.ai/usage>.
 | Message or code | What to do |
 | --- | --- |
 | No TrueOpen API key found | Set the key as described above. Restart ComfyUI if you used the environment variable. |
+| "This action is not allowed by the current security configuration", from ComfyUI-Manager during installation | The Manager blocks versions that the Comfy Registry has flagged when ComfyUI accepts connections from other computers (`--listen`). Add the line `trueopen` to `nodepack-whitelist.list`, next to the Manager's `config.ini`, and install again. |
 | `invalid_api_key` | Check the key, or create a new one at <https://platform.trueopen.ai/keys>. |
 | `insufficient_quota` | Top up at <https://platform.trueopen.ai/billing>. |
+| `credit_limit_exceeded` | For accounts billed monthly: the credit left does not cover this request and the others still running. Email support to settle your balance. |
 | `trial_credit_not_allowed` | Trial credit does not cover this model. Add paid balance at <https://platform.trueopen.ai/billing>. |
 | `account_disabled` | Contact support. |
 | `content_policy` | Change the prompt or image. The same request will be refused again. |

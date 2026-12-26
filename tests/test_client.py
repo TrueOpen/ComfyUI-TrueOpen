@@ -194,6 +194,7 @@ def test_deadline_reached_just_after_the_video_finished_keeps_it(gateway, run, o
     [
         (401, "invalid_api_key", ["API key", "https://platform.trueopen.ai/keys"]),
         (402, "insufficient_quota", ["balance", "https://platform.trueopen.ai/billing"]),
+        (402, "credit_limit_exceeded", ["credit left", "this video", "settle your balance", "support@trueopen.ai"]),
         (402, "trial_credit_not_allowed", ["trial", "https://platform.trueopen.ai/billing"]),
         (403, "account_disabled", ["disabled", "support@trueopen.ai"]),
         (400, "content_policy", ["content policy", "same request"]),

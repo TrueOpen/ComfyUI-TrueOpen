@@ -1,4 +1,10 @@
-"""Needs ComfyUI: run with its Python and its folder on PYTHONPATH. Skipped otherwise."""
+"""Needs ComfyUI: run with its Python and its folder on PYTHONPATH. Skipped otherwise.
+
+Without a GPU, for example with the CPU build of torch, ComfyUI must be told to use the CPU before it loads.
+Importing utils.install_util first keeps older versions from mixing up two modules named utils:
+
+    python -c "from comfy.cli_args import args; args.cpu = True; import utils.install_util, pytest; raise SystemExit(pytest.main(['tests', '-c', 'tests/pytest.ini']))"
+"""
 
 import io
 import json
