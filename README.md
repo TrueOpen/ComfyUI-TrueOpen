@@ -7,7 +7,7 @@ ComfyUI nodes for the [TrueOpen](https://platform.trueopen.ai) API. Everything i
 
 The nodes are free; each video and image is billed to your TrueOpen balance.
 
-Needs ComfyUI v0.13.0 or newer; tested with v0.13.0 and v0.50.0. In older versions the seed of a new node changes after each run, so running it again bills a new result. The nodes use only libraries that ship with ComfyUI.
+Needs ComfyUI v0.13.0 or newer; tested with v0.13.0, v0.47.5, v0.48.0 and v0.50.0. In older versions the seed of a new node changes after each run, so running it again bills a new result. The nodes use only libraries that ship with ComfyUI.
 
 ## Install
 
@@ -18,7 +18,7 @@ Open the Manager, search for `TrueOpen`, and install **TrueOpen**.
 **With comfy-cli**
 
 ```bash
-comfy node install trueopen
+comfy node registry-install trueopen
 ```
 
 **With git**
@@ -95,7 +95,7 @@ You pay per second of video, at the 480p or 720p price, and per image. The price
 - A cancelled image is not billed if TrueOpen notices the cancel before the image is finished. An image is often finished within a few seconds, so it may be billed even though you cancelled it. If its download had not started yet, it is lost, and running the workflow again makes and bills a new one.
 - If you cancel while the finished image is being downloaded, it is always billed, but you can still save it. The ComfyUI log then tells you to run the workflow again right away, without changes. This does not work with `--cache-none`.
 - A finished image that is lost because the connection breaks during its download is billed.
-- Running the same workflow again right after it succeeded, without changes, reuses the result and costs nothing. ComfyUI usually forgets the result when you run a different workflow in between, and always when you restart it or use `--cache-none`; the next run then makes and bills a new one. To work on a finished video or image, load its file from the output folder.
+- Running the same workflow again right after it succeeded, without changes, reuses the result and costs nothing, also after you reload the page or open the saved workflow again. ComfyUI usually forgets the result when you run a different workflow in between, and always when you restart it or use `--cache-none`; the next run then makes and bills a new one. With `--force-output-rerun`, every run makes and bills a new video. To work on a finished video or image, load its file from the output folder.
 - The seed stays fixed, so that running the same workflow again right after it succeeded does not bill twice. Change it to get another result. If you set `control_after_generate` to anything but `fixed`, every run makes and bills a new one.
 
 See every charge at <https://platform.trueopen.ai/usage>.

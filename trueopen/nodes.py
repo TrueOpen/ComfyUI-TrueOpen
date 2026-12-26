@@ -97,6 +97,20 @@ class TrueOpenTextToImage:
         return (torch.from_numpy(np.array(picture, dtype=np.float32) / 255)[None],)
 
 
+def drop_unknown_inputs(json_data):
+    """Keep only the inputs that the video node defines, before ComfyUI looks for a cached result.
+
+    After a run, the ComfyUI page sends its own video preview back as an input. ComfyUI would take that for a change,
+    and make and bill the same video again. Anything malformed is left for ComfyUI to report.
+    """
+    known = {name for group in TrueOpenImageToVideo.INPUT_TYPES().values() for name in group}
+    prompt = json_data.get("prompt") if isinstance(json_data, dict) else None
+    for node in prompt.values() if isinstance(prompt, dict) else ():
+        if isinstance(node, dict) and node.get("class_type") == "TrueOpenImageToVideo" and isinstance(node.get("inputs"), dict):
+            node["inputs"] = {name: value for name, value in node["inputs"].items() if name in known}
+    return json_data
+
+
 def stop_workflow():
     comfy.model_management.interrupt_current_processing(False)
     raise comfy.model_management.InterruptProcessingException() from None
