@@ -96,6 +96,7 @@ You pay per second of video, at the 480p or 720p price, and per image. The price
 - If you cancel while the finished image is being downloaded, it is always billed, but you can still save it. The ComfyUI log then tells you to run the workflow again right away, without changes. This does not work with `--cache-none`.
 - A finished image that is lost because the connection breaks during its download is billed.
 - Running the same workflow again right after it succeeded, without changes, reuses the result and costs nothing, also after you reload the page or open the saved workflow again. ComfyUI usually forgets the result when you run a different workflow in between, and always when you restart it or use `--cache-none`; the next run then makes and bills a new one. With `--force-output-rerun`, every run makes and bills a new video. To work on a finished video or image, load its file from the output folder.
+- If the picture comes from a **Load Video** node, wait until that node shows its preview before you click **Run**. Otherwise a later run may make and bill the same video again.
 - The seed stays fixed, so that running the same workflow again right after it succeeded does not bill twice. Change it to get another result. If you set `control_after_generate` to anything but `fixed`, every run makes and bills a new one.
 
 See every charge at <https://platform.trueopen.ai/usage>.
