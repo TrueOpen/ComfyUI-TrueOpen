@@ -7,9 +7,19 @@ ComfyUI nodes for the [TrueOpen](https://platform.trueopen.ai) API. Everything i
 
 The nodes are free; each video and image is billed to your TrueOpen balance.
 
-Tested with ComfyUI v0.49.0. The nodes use only libraries that ship with ComfyUI.
+Needs ComfyUI v0.13.0 or newer; tested with v0.13.0, v0.47.5, v0.48.0 and v0.50.0. In older versions the seed of a new node changes after each run, so running it again bills a new result. The nodes use only libraries that ship with ComfyUI.
 
 ## Install
+
+**With ComfyUI-Manager**
+
+Open the Manager, search for `TrueOpen`, and install **TrueOpen**.
+
+**With comfy-cli**
+
+```bash
+comfy node registry-install trueopen
+```
 
 **With git**
 
@@ -18,16 +28,7 @@ cd ComfyUI/custom_nodes
 git clone https://github.com/TrueOpen/ComfyUI-TrueOpen.git
 ```
 
-**With ComfyUI-Manager**
-
-ComfyUI-Manager 4 turns off installs from a Git URL by default, and offers them only in its legacy interface.
-
-1. Start ComfyUI once with `python main.py --enable-manager --enable-manager-legacy-ui`, then stop it. This creates `ComfyUI/user/__manager/config.ini`.
-2. In that file, set `allow_git_url_install = true`.
-3. Start ComfyUI again with the same two options.
-4. In the main menu, click **Manage Extensions**, then **Install via Git URL**, and enter `https://github.com/TrueOpen/ComfyUI-TrueOpen`.
-
-Restart ComfyUI after either method. The nodes are in the **TrueOpen** category.
+Restart ComfyUI after installing. The nodes are in the **TrueOpen** category.
 
 ## Set your API key
 
@@ -53,7 +54,7 @@ The nodes have no field for the key on purpose: ComfyUI saves every field into t
 
 ## Make a video
 
-1. Open `example_workflows/image_to_video.json` (drag it into ComfyUI, or find it under **Templates > ComfyUI-TrueOpen**).
+1. Open `example_workflows/image_to_video.json` (drag it into ComfyUI, or find it in **Templates** under **trueopen**, or under **ComfyUI-TrueOpen** if you installed with git).
 2. Upload your picture in **Load Image**, which is marked in red until then, and write a prompt in **TrueOpen Image to Video**. To try the example as it is, upload `example_workflows/image_to_video.jpg` from this folder.
 3. Click **Run**. A 5-second video usually takes about a minute, longer when there is a queue.
 
@@ -94,7 +95,8 @@ You pay per second of video, at the 480p or 720p price, and per image. The price
 - A cancelled image is not billed if TrueOpen notices the cancel before the image is finished. An image is often finished within a few seconds, so it may be billed even though you cancelled it. If its download had not started yet, it is lost, and running the workflow again makes and bills a new one.
 - If you cancel while the finished image is being downloaded, it is always billed, but you can still save it. The ComfyUI log then tells you to run the workflow again right away, without changes. This does not work with `--cache-none`.
 - A finished image that is lost because the connection breaks during its download is billed.
-- Running the same workflow again right after it succeeded, without changes, reuses the result and costs nothing. ComfyUI usually forgets the result when you run a different workflow in between, and always when you restart it or use `--cache-none`; the next run then makes and bills a new one. To work on a finished video or image, load its file from the output folder.
+- Running the same workflow again right after it succeeded, without changes, reuses the result and costs nothing, also after you reload the page or open the saved workflow again. ComfyUI usually forgets the result when you run a different workflow in between, and always when you restart it or use `--cache-none`; the next run then makes and bills a new one. With `--force-output-rerun`, every run makes and bills a new video. To work on a finished video or image, load its file from the output folder.
+- If the picture comes from a **Load Video** node, wait until that node shows its preview before you click **Run**. Otherwise a later run may make and bill the same video again.
 - The seed stays fixed, so that running the same workflow again right after it succeeded does not bill twice. Change it to get another result. If you set `control_after_generate` to anything but `fixed`, every run makes and bills a new one.
 
 See every charge at <https://platform.trueopen.ai/usage>.
@@ -104,8 +106,10 @@ See every charge at <https://platform.trueopen.ai/usage>.
 | Message or code | What to do |
 | --- | --- |
 | No TrueOpen API key found | Set the key as described above. Restart ComfyUI if you used the environment variable. |
+| "This action is not allowed by the current security configuration", from ComfyUI-Manager during installation | The Manager blocks versions that the Comfy Registry has flagged when ComfyUI accepts connections from other computers (`--listen`). Add the line `trueopen` to `nodepack-whitelist.list`, next to the Manager's `config.ini`, and install again. |
 | `invalid_api_key` | Check the key, or create a new one at <https://platform.trueopen.ai/keys>. |
 | `insufficient_quota` | Top up at <https://platform.trueopen.ai/billing>. |
+| `credit_limit_exceeded` | For accounts billed monthly: the credit left does not cover this request and the others still running. Email support to settle your balance. |
 | `trial_credit_not_allowed` | Trial credit does not cover this model. Add paid balance at <https://platform.trueopen.ai/billing>. |
 | `account_disabled` | Contact support. |
 | `content_policy` | Change the prompt or image. The same request will be refused again. |

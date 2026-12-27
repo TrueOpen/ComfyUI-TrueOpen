@@ -1,4 +1,10 @@
-"""Needs ComfyUI: run with its Python and its folder on PYTHONPATH. Skipped otherwise."""
+"""Needs ComfyUI: run with its Python and its folder on PYTHONPATH. Skipped otherwise.
+
+Without a GPU, for example with the CPU build of torch, ComfyUI must be told to use the CPU before it loads.
+Importing utils.install_util first keeps older versions from mixing up two modules named utils:
+
+    python -c "from comfy.cli_args import args; args.cpu = True; import utils.install_util, pytest; raise SystemExit(pytest.main(['tests', '-c', 'tests/pytest.ini']))"
+"""
 
 import io
 import json
@@ -32,6 +38,42 @@ def picture(width, height, channels=3):
 )
 def test_key_is_not_an_input(node, expected):
     assert [name for group in node.INPUT_TYPES().values() for name in group] == expected
+
+
+def test_only_unknown_inputs_of_the_video_node_are_dropped():
+    inputs = {"image": ["1", 0], "prompt": "waves", "negative_prompt": "", "resolution": "480p", "duration_seconds": 5, "seed": 0, "node_id": "2"}
+
+    def request(**extra):
+        return {
+            "client_id": "x",
+            "extra_data": {"extra_pnginfo": {"workflow": {"video-preview": ""}}},
+            "prompt": {
+                "1": {"class_type": "LoadImage", "inputs": {"image": "a.jpg", "video-preview": ""}},
+                "2": {"class_type": "TrueOpenImageToVideo", "inputs": {**inputs, **extra}, "_meta": {"title": "Video"}},
+                "5:3": {"class_type": "TrueOpenImageToVideo", "inputs": {**inputs, "seed": 7, **extra}},  # in a subgraph
+                "4": {"class_type": "SaveVideo", "inputs": {"video": ["2", 0], "video-preview": ""}},
+            },
+        }
+
+    assert nodes.drop_unknown_inputs(request(**{"video-preview": ""})) == request()
+
+
+@pytest.mark.parametrize(
+    "request_body",
+    [
+        None,
+        [],
+        {},
+        {"prompt": None},
+        {"prompt": ["TrueOpenImageToVideo"]},
+        {"prompt": {"1": None, "2": "text", "3": {}, "4": {"class_type": ["TrueOpenImageToVideo"]}}},
+        {"prompt": {"1": {"class_type": "TrueOpenImageToVideo"}, "2": {"class_type": "TrueOpenImageToVideo", "inputs": ["video-preview"]}}},
+    ],
+)
+def test_malformed_requests_are_left_to_comfyui(request_body):
+    before = json.dumps(request_body)
+    assert nodes.drop_unknown_inputs(request_body) is request_body
+    assert json.dumps(request_body) == before
 
 
 def test_example_workflow_matches_the_node():

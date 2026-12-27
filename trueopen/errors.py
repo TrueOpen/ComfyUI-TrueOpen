@@ -25,6 +25,11 @@ MESSAGES = {
         f"or create a new key at {KEYS_URL}. Restart ComfyUI after changing the environment variable."
     ),
     "insufficient_quota": f"Your TrueOpen balance is too low for this {{item}}. Top up at {BILLING_URL}, then run the workflow again.",
+    # Only accounts billed monthly get this. The gateway also sends it when some credit is left, but not enough for this request.
+    "credit_limit_exceeded": (
+        "The credit left on your TrueOpen account does not cover this {item}, counting your other requests in progress. "
+        f"Contact {SUPPORT} to settle your balance, then run the workflow again."
+    ),
     "trial_credit_not_allowed": f"Trial credit cannot be used for this {{item}} model. Add paid balance at {BILLING_URL}, then run the workflow again.",
     "account_disabled": f"This TrueOpen account is disabled. Contact {SUPPORT}.",
     "content_policy": "The prompt or image was refused by the TrueOpen content policy. Change it before running again; the same request will be refused every time.",
