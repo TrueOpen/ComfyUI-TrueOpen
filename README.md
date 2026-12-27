@@ -21,6 +21,8 @@ Open the Manager, search for `TrueOpen`, and install **TrueOpen**.
 comfy node registry-install trueopen
 ```
 
+The Manager and `comfy node update` cannot update a copy installed this way. To update it, run `comfy node registry-install trueopen --force-download`.
+
 **With git**
 
 ```bash
